@@ -46,6 +46,29 @@ function formatTxtRecord(prefix: string, fields: string[]): string {
   return truncateUtf8(joined, MAX_TXT_BYTES);
 }
 
+function packDelimitedRecords(prefix: string, rawItems: string[]): string[] {
+  const records: string[] = [];
+  let current: string[] = [];
+  const prefixWithPipe = `${prefix}|`;
+
+  for (const rawItem of rawItems) {
+    const item = sanitizeField(rawItem).replaceAll(";", ",");
+    const candidate = `${prefixWithPipe}${[...current, item].join(";")}`;
+    if (Buffer.byteLength(candidate, "utf8") <= MAX_TXT_BYTES) {
+      current.push(item);
+    } else {
+      if (current.length > 0) {
+        records.push(`${prefixWithPipe}${current.join(";")}`);
+      }
+      current = [truncateUtf8(item, MAX_TXT_BYTES - Buffer.byteLength(prefixWithPipe, "utf8"))];
+    }
+  }
+  if (current.length > 0) {
+    records.push(`${prefixWithPipe}${current.join(";")}`);
+  }
+  return records;
+}
+
 function compileChildRecords(
   child: UiChild,
   sessionId: string,
@@ -59,24 +82,7 @@ function compileChildRecords(
       return { txt: [formatTxtRecord("2|stat", fields)] };
     }
     case "List": {
-      const records: string[] = [];
-      let currentItems: string[] = [];
-      for (const rawItem of child.items) {
-        const item = sanitizeField(rawItem).replaceAll(";", ",");
-        const candidate = `3|list|${[...currentItems, item].join(";")}`;
-        if (Buffer.byteLength(candidate, "utf8") <= MAX_TXT_BYTES) {
-          currentItems.push(item);
-        } else {
-          if (currentItems.length > 0) {
-            records.push(`3|list|${currentItems.join(";")}`);
-          }
-          currentItems = [truncateUtf8(item, MAX_TXT_BYTES - 7)];
-        }
-      }
-      if (currentItems.length > 0) {
-        records.push(`3|list|${currentItems.join(";")}`);
-      }
-      return { txt: records };
+      return { txt: packDelimitedRecords("3|list", child.items) };
     }
     case "Callout": {
       return {
@@ -100,6 +106,50 @@ function compileChildRecords(
           },
         },
       };
+    }
+    case "Table": {
+      const colsStr = child.columns
+        .map((c) => sanitizeField(c).replaceAll(",", "/").replaceAll(";", "/"))
+        .join(",");
+      const headerPrefix = `6|tbl|${colsStr}|`;
+      const headerBytes = Buffer.byteLength(headerPrefix, "utf8");
+      const maxRowBudget = Math.max(24, MAX_TXT_BYTES - headerBytes);
+      const records: string[] = [];
+      let currentRows: string[] = [];
+
+      for (const row of child.rows) {
+        const rowStr = row
+          .map((cell) => sanitizeField(cell).replaceAll(",", "/").replaceAll(";", "/"))
+          .join(",");
+        const candidate = `${headerPrefix}${[...currentRows, rowStr].join(";")}`;
+        if (Buffer.byteLength(candidate, "utf8") <= MAX_TXT_BYTES) {
+          currentRows.push(rowStr);
+        } else {
+          if (currentRows.length > 0) {
+            records.push(`${headerPrefix}${currentRows.join(";")}`);
+          }
+          currentRows = [truncateUtf8(rowStr, maxRowBudget)];
+        }
+      }
+      if (currentRows.length > 0) {
+        records.push(`${headerPrefix}${currentRows.join(";")}`);
+      }
+      return { txt: records };
+    }
+    case "Bar": {
+      const fields = child.unit
+        ? [child.label, String(child.value), String(child.max), child.unit]
+        : [child.label, String(child.value), String(child.max)];
+      return { txt: [formatTxtRecord("7|bar", fields)] };
+    }
+    case "KV": {
+      return { txt: packDelimitedRecords("8|kv", child.entries) };
+    }
+    case "Tags": {
+      return { txt: packDelimitedRecords("a|tags", child.items) };
+    }
+    case "Timeline": {
+      return { txt: packDelimitedRecords("b|tl", child.steps) };
     }
   }
 }

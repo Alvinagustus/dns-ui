@@ -8,6 +8,7 @@ import {
 import { encodeDnsQuery } from "../src/dns/codec.js";
 import { DnsUiRouter } from "../src/dns/router.js";
 import type { UiCard } from "../src/openui/library.js";
+import { parseOpenUiProgram } from "../src/openui/parser.js";
 
 function extractTxtStrings(buf: Buffer): string[] {
   const pkt = dnsPacket.decode(buf);
@@ -112,5 +113,43 @@ describe("RFC 1035 DNS compiler & router", () => {
     expect(p2.meta.rcode).toBe(0);
     expect(p2.meta.page).toBe(2);
     expect(p2.meta.bytes).toBeLessThanOrEqual(MAX_UDP_BYTES);
+  });
+
+  it("compiles all 10 OpenUI components into <=180B TXT records and <=512B UDP pages", () => {
+    const rich = `root = Card("All Ten", "Coverage", [s, l, c, tbl, bar, kv, tags, tl, btn])
+s = Stat("Latency", "12ms", "-4ms")
+l = List(["One", "Two"])
+c = Callout("ok", "Healthy")
+tbl = Table(["ColA", "ColB"], [["R1A", "R1B"], ["R2A", "R2B"]])
+bar = Bar("Quota", 75, 100, "%")
+kv = KV(["Region: us-east", "Tier: Pro"])
+tags = Tags(["DNS", "OpenUI"])
+tl = Timeline(["09:00 - Boot", "09:05 - Ready"])
+btn = Button("Next", "next")`;
+    const parsed = parseOpenUiProgram(rich);
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+
+    const pages = compileCardToDnsPages(parsed.card, {
+      sessionId: "s999",
+      source: "gateway",
+      dnsPort: 2053,
+      queryDomain: "ask.all-ten.openui.local",
+    });
+
+    expect(pages.length).toBeGreaterThanOrEqual(2);
+    const allTxt = pages.flatMap((p) => p.txtRecords);
+    expect(allTxt.some((t) => t.startsWith("6|tbl|"))).toBe(true);
+    expect(allTxt.some((t) => t.startsWith("7|bar|"))).toBe(true);
+    expect(allTxt.some((t) => t.startsWith("8|kv|"))).toBe(true);
+    expect(allTxt.some((t) => t.startsWith("a|tags|"))).toBe(true);
+    expect(allTxt.some((t) => t.startsWith("b|tl|"))).toBe(true);
+
+    for (const p of pages) {
+      expect(p.byteLength).toBeLessThanOrEqual(MAX_UDP_BYTES);
+      for (const line of p.txtRecords) {
+        expect(Buffer.byteLength(line, "utf8")).toBeLessThanOrEqual(MAX_TXT_BYTES);
+      }
+    }
   });
 });

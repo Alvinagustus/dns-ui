@@ -6,12 +6,17 @@ import {
 } from "@openuidev/lang-core";
 import {
   dnsUiSchema,
+  type UiBar,
   type UiButton,
   type UiCallout,
   type UiCard,
   type UiChild,
+  type UiKv,
   type UiList,
   type UiStat,
+  type UiTable,
+  type UiTags,
+  type UiTimeline,
 } from "./library.js";
 
 export type OpenUiParseResult =
@@ -71,6 +76,64 @@ function toChildAst(node: unknown): UiChild | null {
       if (typeof label !== "string" || typeof actionId !== "string") return null;
       const button: UiButton = { kind: "Button", label, actionId };
       return button;
+    }
+    case "Table": {
+      const rawCols = node.props.columns;
+      const rawRows = node.props.rows;
+      if (!Array.isArray(rawCols) || !Array.isArray(rawRows)) return null;
+      const columns = rawCols.filter((c): c is string => typeof c === "string");
+      const rows = rawRows
+        .filter((r): r is unknown[] => Array.isArray(r))
+        .map((r) => r.filter((cell): cell is string => typeof cell === "string"))
+        .filter((r) => r.length > 0);
+      if (columns.length === 0 || rows.length === 0) return null;
+      const table: UiTable = { kind: "Table", columns, rows };
+      return table;
+    }
+    case "Bar": {
+      const label = node.props.label;
+      const value = node.props.value;
+      const max = node.props.max;
+      const unit = node.props.unit;
+      if (
+        typeof label !== "string" ||
+        typeof value !== "number" ||
+        !Number.isFinite(value) ||
+        typeof max !== "number" ||
+        !Number.isFinite(max) ||
+        max <= 0
+      ) {
+        return null;
+      }
+      const bar: UiBar = { kind: "Bar", label, value, max };
+      if (typeof unit === "string" && unit.length > 0) {
+        bar.unit = unit;
+      }
+      return bar;
+    }
+    case "KV": {
+      const rawEntries = node.props.entries;
+      if (!Array.isArray(rawEntries)) return null;
+      const entries = rawEntries.filter((e): e is string => typeof e === "string");
+      if (entries.length === 0) return null;
+      const kv: UiKv = { kind: "KV", entries };
+      return kv;
+    }
+    case "Tags": {
+      const rawItems = node.props.items;
+      if (!Array.isArray(rawItems)) return null;
+      const items = rawItems.filter((item): item is string => typeof item === "string");
+      if (items.length === 0) return null;
+      const tags: UiTags = { kind: "Tags", items };
+      return tags;
+    }
+    case "Timeline": {
+      const rawSteps = node.props.steps;
+      if (!Array.isArray(rawSteps)) return null;
+      const steps = rawSteps.filter((step): step is string => typeof step === "string");
+      if (steps.length === 0) return null;
+      const timeline: UiTimeline = { kind: "Timeline", steps };
+      return timeline;
     }
     default:
       return null;

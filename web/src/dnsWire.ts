@@ -27,7 +27,12 @@ export type ParsedUiNode =
   | { kind: "stat"; label: string; value: string; delta?: string }
   | { kind: "list"; items: string[] }
   | { kind: "callout"; tone: "info" | "warn" | "ok"; text: string }
-  | { kind: "button"; label: string; domain: string };
+  | { kind: "button"; label: string; domain: string }
+  | { kind: "table"; columns: string[]; rows: string[][] }
+  | { kind: "bar"; label: string; value: number; max: number; unit?: string }
+  | { kind: "kv"; entries: string[] }
+  | { kind: "tags"; items: string[] }
+  | { kind: "timeline"; steps: string[] };
 
 export interface ParsedDnsScreen {
   sessionId: string;
@@ -228,6 +233,54 @@ export function parseWireScreen(txtRecords: DecodedTxtRecord[]): ParsedDnsScreen
         label: parts[2] ?? "Action",
         domain: parts[3] ?? "",
       });
+    } else if (code === "6" && kind === "tbl") {
+      const columns = (parts[2] ?? "")
+        .split(",")
+        .map((c) => c.trim())
+        .filter(Boolean);
+      const rows = (parts[3] ?? "")
+        .split(";")
+        .map((r) => r.split(",").map((cell) => cell.trim()))
+        .filter((r) => r.some(Boolean));
+      if (columns.length > 0 && rows.length > 0) {
+        nodes.push({ kind: "table", columns, rows });
+      }
+    } else if (code === "7" && kind === "bar") {
+      const value = Number(parts[3]);
+      const max = Number(parts[4]);
+      if (Number.isFinite(value) && Number.isFinite(max) && max > 0) {
+        nodes.push({
+          kind: "bar",
+          label: parts[2] ?? "",
+          value,
+          max,
+          unit: parts[5] || undefined,
+        });
+      }
+    } else if (code === "8" && kind === "kv") {
+      const entries = (parts[2] ?? "")
+        .split(";")
+        .map((s) => s.trim())
+        .filter(Boolean);
+      if (entries.length > 0) {
+        nodes.push({ kind: "kv", entries });
+      }
+    } else if (code === "a" && kind === "tags") {
+      const items = (parts[2] ?? "")
+        .split(";")
+        .map((s) => s.trim())
+        .filter(Boolean);
+      if (items.length > 0) {
+        nodes.push({ kind: "tags", items });
+      }
+    } else if (code === "b" && kind === "tl") {
+      const steps = (parts[2] ?? "")
+        .split(";")
+        .map((s) => s.trim())
+        .filter(Boolean);
+      if (steps.length > 0) {
+        nodes.push({ kind: "timeline", steps });
+      }
     } else if (code === "9" && kind === "next") {
       nextPage = {
         label: parts[2] ?? "Next Page",
@@ -245,6 +298,48 @@ export function parseWireScreen(txtRecords: DecodedTxtRecord[]): ParsedDnsScreen
     subtitle,
     nodes,
     nextPage,
+  };
+}
+
+export function mergeWireScreens(screens: ParsedDnsScreen[]): ParsedDnsScreen {
+  const first = screens[0];
+  const mergedNodes: ParsedUiNode[] = [];
+
+  for (const screen of screens) {
+    for (const node of screen.nodes) {
+      const prev = mergedNodes[mergedNodes.length - 1];
+      if (
+        node.kind === "table" &&
+        prev?.kind === "table" &&
+        prev.columns.join("|") === node.columns.join("|")
+      ) {
+        prev.rows.push(...node.rows);
+      } else if (node.kind === "kv" && prev?.kind === "kv") {
+        prev.entries.push(...node.entries);
+      } else if (node.kind === "tags" && prev?.kind === "tags") {
+        prev.items.push(...node.items);
+      } else if (node.kind === "timeline" && prev?.kind === "timeline") {
+        prev.steps.push(...node.steps);
+      } else {
+        mergedNodes.push(
+          node.kind === "table"
+            ? { kind: "table", columns: [...node.columns], rows: node.rows.map((r) => [...r]) }
+            : node
+        );
+      }
+    }
+  }
+
+  const last = screens[screens.length - 1];
+  return {
+    sessionId: first.sessionId,
+    page: first.page,
+    totalPages: first.totalPages,
+    source: first.source,
+    title: first.title,
+    subtitle: first.subtitle,
+    nodes: mergedNodes,
+    nextPage: last.nextPage,
   };
 }
 

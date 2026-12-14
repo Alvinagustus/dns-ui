@@ -3,6 +3,7 @@ import {
   decodeDnsResponse,
   encodeTxtQuery,
   formatHexDump,
+  mergeWireScreens,
   parseWireScreen,
   type DecodedDnsPacket,
   type ParsedDnsScreen,
@@ -15,13 +16,21 @@ interface ServerConfig {
   presets: string[];
 }
 
-interface WireExchange {
+interface PacketTrace {
   qname: string;
+  page: number;
   rttMs: number;
   packetBytes: number;
   decoded: DecodedDnsPacket;
-  screen: ParsedDnsScreen;
   hexDump: string;
+}
+
+interface WireExchange {
+  qname: string;
+  totalRttMs: number;
+  totalBytes: number;
+  screen: ParsedDnsScreen;
+  packets: PacketTrace[];
 }
 
 const PRESET_PILLS = [
@@ -57,8 +66,66 @@ export function App() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [exchange, setExchange] = useState<WireExchange | null>(null);
+  const [selectedPacketIdx, setSelectedPacketIdx] = useState(0);
+  const [autoAssemble, setAutoAssemble] = useState(true);
   const [openuiLang, setOpenuiLang] = useState<string | null>(null);
   const [copiedCmd, setCopiedCmd] = useState<string | null>(null);
+
+  const sendSingleDohQuery = useCallback(
+    async (
+      qname: string,
+      activeMode: "preset" | "gateway"
+    ): Promise<{ trace: PacketTrace; screen: ParsedDnsScreen }> => {
+      const queryBytes = encodeTxtQuery(qname, Math.floor(Math.random() * 65535));
+      const t0 = performance.now();
+      const headers: Record<string, string> = {
+        "Content-Type": "application/dns-message",
+        "X-OpenUI-Mode": activeMode,
+      };
+      if (activeMode === "gateway" && byokKey.trim()) {
+        headers["X-OpenUI-Key"] = byokKey.trim();
+      }
+
+      const resp = await fetch("/dns-query", {
+        method: "POST",
+        headers,
+        body: new Uint8Array(queryBytes),
+      });
+      const rttMs = Math.max(1, Math.round(performance.now() - t0));
+
+      if (!resp.ok) {
+        const contentType = resp.headers.get("content-type") ?? "";
+        if (contentType.includes("application/json")) {
+          const payload = (await resp.json()) as { error?: string };
+          throw new Error(payload.error ?? `DoH error ${resp.status}`);
+        }
+        throw new Error(`DNS query failed with HTTP ${resp.status}`);
+      }
+
+      const rawBuf = new Uint8Array(await resp.arrayBuffer());
+      const decoded = decodeDnsResponse(rawBuf);
+      if (decoded.rcode === 3) {
+        throw new Error(`NXDOMAIN (rcode=3): ${qname} not found`);
+      }
+      if (decoded.rcode !== 0) {
+        throw new Error(`DNS rcode=${decoded.rcode} for ${qname}`);
+      }
+
+      const screen = parseWireScreen(decoded.txtRecords);
+      return {
+        trace: {
+          qname,
+          page: screen.page,
+          rttMs,
+          packetBytes: rawBuf.length,
+          decoded,
+          hexDump: formatHexDump(rawBuf),
+        },
+        screen,
+      };
+    },
+    [byokKey]
+  );
 
   const resolveDomain = useCallback(
     async (targetDomain: string, overrideMode?: "preset" | "gateway") => {
@@ -70,55 +137,40 @@ export function App() {
       setError(null);
 
       const activeMode = overrideMode ?? mode;
-      const queryBytes = encodeTxtQuery(qname, Math.floor(Math.random() * 65535));
-      const t0 = performance.now();
+      const isManualPage = /^p\d+\./.test(qname);
 
       try {
-        const headers: Record<string, string> = {
-          "Content-Type": "application/dns-message",
-          "X-OpenUI-Mode": activeMode,
-        };
-        if (activeMode === "gateway" && byokKey.trim()) {
-          headers["X-OpenUI-Key"] = byokKey.trim();
-        }
+        const first = await sendSingleDohQuery(qname, activeMode);
+        const traces: PacketTrace[] = [first.trace];
+        const screens: ParsedDnsScreen[] = [first.screen];
 
-        const resp = await fetch("/dns-query", {
-          method: "POST",
-          headers,
-          body: new Uint8Array(queryBytes),
-        });
-
-        const rttMs = Math.max(1, Math.round(performance.now() - t0));
-
-        if (!resp.ok) {
-          const contentType = resp.headers.get("content-type") ?? "";
-          if (contentType.includes("application/json")) {
-            const payload = (await resp.json()) as { error?: string };
-            throw new Error(payload.error ?? `DoH error ${resp.status}`);
+        if (autoAssemble && !isManualPage) {
+          let nextDomain = first.screen.nextPage?.domain;
+          while (nextDomain && screens.length < 8) {
+            const nextRes = await sendSingleDohQuery(nextDomain, activeMode);
+            traces.push(nextRes.trace);
+            screens.push(nextRes.screen);
+            nextDomain = nextRes.screen.nextPage?.domain;
           }
-          throw new Error(`DNS query failed with HTTP ${resp.status}`);
         }
 
-        const rawBuf = new Uint8Array(await resp.arrayBuffer());
-        const decoded = decodeDnsResponse(rawBuf);
-        if (decoded.rcode === 3) {
-          throw new Error(`NXDOMAIN (rcode=3): ${qname} not found`);
-        }
-        if (decoded.rcode !== 0) {
-          throw new Error(`DNS rcode=${decoded.rcode} for ${qname}`);
-        }
+        const merged = mergeWireScreens(screens);
+        const assembledScreen: ParsedDnsScreen =
+          autoAssemble && !isManualPage && screens.length > 1
+            ? { ...merged, nextPage: undefined }
+            : merged;
 
-        const screen = parseWireScreen(decoded.txtRecords);
+        setSelectedPacketIdx(0);
         setExchange({
           qname,
-          rttMs,
-          packetBytes: rawBuf.length,
-          decoded,
-          screen,
-          hexDump: formatHexDump(rawBuf),
+          totalRttMs: traces.reduce((sum, p) => sum + p.rttMs, 0),
+          totalBytes: traces.reduce((sum, p) => sum + p.packetBytes, 0),
+          screen: assembledScreen,
+          packets: traces,
         });
-        if (screen.sessionId) {
-          void fetch(`/api/session?sid=${encodeURIComponent(screen.sessionId)}`)
+
+        if (first.screen.sessionId) {
+          void fetch(`/api/session?sid=${encodeURIComponent(first.screen.sessionId)}`)
             .then((r) => (r.ok ? (r.json() as Promise<{ openuiLang?: string }>) : null))
             .then((data) => {
               setOpenuiLang(data?.openuiLang ?? null);
@@ -135,7 +187,7 @@ export function App() {
         setLoading(false);
       }
     },
-    [mode, byokKey]
+    [autoAssemble, mode, sendSingleDohQuery]
   );
 
   useEffect(() => {
@@ -162,11 +214,12 @@ export function App() {
     }
   };
 
-  const activeQname = exchange?.qname ?? queryInput;
+  const activePacket = exchange?.packets[selectedPacketIdx] ?? exchange?.packets[0] ?? null;
+  const activeQname = activePacket?.qname ?? exchange?.qname ?? queryInput;
   const digCmd = `dig @127.0.0.1 -p ${config.dnsPort} ${activeQname} TXT +short`;
   const cliCmd = `npm run dns -- ${activeQname}`;
-  const budgetPct = exchange
-    ? Math.min(100, Math.round((exchange.packetBytes / 512) * 100))
+  const budgetPct = activePacket
+    ? Math.min(100, Math.round((activePacket.packetBytes / 512) * 100))
     : 0;
 
   return (
@@ -256,7 +309,11 @@ export function App() {
             <span className="pane-label">RENDERED DNS SURFACE</span>
             {exchange && (
               <span className="session-badge">
-                sid={exchange.screen.sessionId} · p{exchange.screen.page}/{exchange.screen.totalPages} · src={exchange.screen.source}
+                sid={exchange.screen.sessionId} ·{" "}
+                {exchange.packets.length > 1
+                  ? `${exchange.packets.length} pkts (${exchange.totalBytes} B)`
+                  : `p${exchange.screen.page}/${exchange.screen.totalPages}`}{" "}
+                · src={exchange.screen.source}
               </span>
             )}
           </div>
@@ -279,6 +336,18 @@ export function App() {
                 )}
               </div>
 
+              {exchange.screen.nodes
+                .filter((n) => n.kind === "tags")
+                .map((tags, idx) => (
+                  <div key={idx} className="ui-tags">
+                    {tags.items.map((tag, j) => (
+                      <span key={j} className="ui-tag">
+                        {tag}
+                      </span>
+                    ))}
+                  </div>
+                ))}
+
               <div className="ui-stats-grid">
                 {exchange.screen.nodes
                   .filter((n) => n.kind === "stat")
@@ -292,11 +361,86 @@ export function App() {
               </div>
 
               {exchange.screen.nodes
+                .filter((n) => n.kind === "bar")
+                .map((bar, idx) => {
+                  const pct = Math.max(0, Math.min(100, Math.round((bar.value / bar.max) * 100)));
+                  return (
+                    <div key={idx} className="ui-bar">
+                      <div className="ui-bar-head">
+                        <span>{bar.label}</span>
+                        <span>
+                          {bar.value} / {bar.max}
+                          {bar.unit ? ` ${bar.unit}` : ""} ({pct}%)
+                        </span>
+                      </div>
+                      <div className="budget-track">
+                        <div className="budget-fill" style={{ width: `${pct}%` }} />
+                      </div>
+                    </div>
+                  );
+                })}
+
+              {exchange.screen.nodes
                 .filter((n) => n.kind === "callout")
                 .map((c, idx) => (
                   <div key={idx} className={`callout callout-${c.tone}`}>
                     {c.text}
                   </div>
+                ))}
+
+              {exchange.screen.nodes
+                .filter((n) => n.kind === "table")
+                .map((tbl, idx) => (
+                  <div key={idx} className="ui-table-wrap">
+                    <table className="ui-table">
+                      <thead>
+                        <tr>
+                          {tbl.columns.map((col, j) => (
+                            <th key={j}>{col}</th>
+                          ))}
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {tbl.rows.map((row, rIdx) => (
+                          <tr key={rIdx}>
+                            {tbl.columns.map((_, cIdx) => (
+                              <td key={cIdx}>{row[cIdx] ?? ""}</td>
+                            ))}
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                ))}
+
+              {exchange.screen.nodes
+                .filter((n) => n.kind === "kv")
+                .map((kv, idx) => (
+                  <div key={idx} className="ui-kv-grid">
+                    {kv.entries.map((entry, j) => {
+                      const sep = entry.indexOf(":");
+                      const k = sep > 0 ? entry.slice(0, sep).trim() : `Spec ${j + 1}`;
+                      const v = sep > 0 ? entry.slice(sep + 1).trim() : entry;
+                      return (
+                        <div key={j} className="ui-kv-item">
+                          <span className="ui-kv-key">{k}</span>
+                          <span className="ui-kv-val">{v}</span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                ))}
+
+              {exchange.screen.nodes
+                .filter((n) => n.kind === "timeline")
+                .map((tl, idx) => (
+                  <ol key={idx} className="ui-timeline">
+                    {tl.steps.map((step, j) => (
+                      <li key={j} className="ui-timeline-step">
+                        {step}
+                      </li>
+                    ))}
+                  </ol>
                 ))}
 
               {exchange.screen.nodes
@@ -344,18 +488,45 @@ export function App() {
         <section className="pane pane-wire" aria-label="RFC 1035 Wire Inspector">
           <div className="pane-head">
             <span className="pane-label">RFC 1035 WIRE INSPECTOR</span>
-            {exchange && (
-              <span className="wire-meta">
-                POST /dns-query · {exchange.rttMs} ms · id=0x{exchange.decoded.id.toString(16).padStart(4, "0")}
-              </span>
-            )}
+            <div className="wire-head-right">
+              <button
+                type="button"
+                className={`pill ${autoAssemble ? "pill-active" : ""}`}
+                onClick={() => setAutoAssemble((prev) => !prev)}
+                title="Automatically fetch all paginated DNS packets and assemble them into one screen"
+              >
+                Auto-Pages: {autoAssemble ? "ON" : "OFF"}
+              </button>
+              {activePacket && (
+                <span className="wire-meta">
+                  POST /dns-query · {activePacket.rttMs} ms · id=0x{activePacket.decoded.id.toString(16).padStart(4, "0")}
+                </span>
+              )}
+            </div>
           </div>
+
+          {exchange && exchange.packets.length > 1 && (
+            <div className="packet-chain" role="tablist" aria-label="Assembled DNS packets">
+              {exchange.packets.map((pkt, idx) => (
+                <button
+                  key={pkt.qname}
+                  type="button"
+                  role="tab"
+                  aria-selected={idx === selectedPacketIdx}
+                  className={`pill ${idx === selectedPacketIdx ? "pill-active" : ""}`}
+                  onClick={() => setSelectedPacketIdx(idx)}
+                >
+                  P{pkt.page} · {pkt.packetBytes} B
+                </button>
+              ))}
+            </div>
+          )}
 
           <div className="budget-box">
             <div className="budget-row">
-              <span>UDP 512B Payload Budget</span>
-              <span className={exchange && exchange.packetBytes > 512 ? "text-warn" : "text-ok"}>
-                {exchange ? `${exchange.packetBytes} / 512 B (${budgetPct}%)` : "—"}
+              <span>UDP 512B Payload Budget{activePacket ? ` (P${activePacket.page})` : ""}</span>
+              <span className={activePacket && activePacket.packetBytes > 512 ? "text-warn" : "text-ok"}>
+                {activePacket ? `${activePacket.packetBytes} / 512 B (${budgetPct}%)` : "—"}
               </span>
             </div>
             <div className="budget-track">
@@ -389,7 +560,7 @@ export function App() {
             </div>
           </div>
 
-          {exchange && (
+          {exchange && activePacket && (
             <>
               {openuiLang && (
                 <div className="wire-section">
@@ -402,16 +573,16 @@ export function App() {
 
               <div className="wire-section">
                 <div className="wire-section-title">
-                  TXT RECORDS ({exchange.decoded.txtRecords.length}) · SRV ({exchange.decoded.srvRecords.length})
+                  TXT RECORDS ({activePacket.decoded.txtRecords.length}) · SRV ({activePacket.decoded.srvRecords.length})
                 </div>
                 <div className="txt-list">
-                  {exchange.decoded.txtRecords.map((rec, idx) => (
+                  {activePacket.decoded.txtRecords.map((rec, idx) => (
                     <div key={idx} className="txt-row">
                       <span className="txt-type">TXT</span>
                       <code className="txt-val">{rec.text}</code>
                     </div>
                   ))}
-                  {exchange.decoded.srvRecords.map((srv, idx) => (
+                  {activePacket.decoded.srvRecords.map((srv, idx) => (
                     <div key={`srv-${idx}`} className="txt-row srv-row">
                       <span className="txt-type srv-type">SRV</span>
                       <code className="txt-val">
@@ -424,7 +595,7 @@ export function App() {
 
               <div className="wire-section">
                 <div className="wire-section-title">RAW RFC 1035 HEX DUMP</div>
-                <pre className="hex-dump">{exchange.hexDump}</pre>
+                <pre className="hex-dump">{activePacket.hexDump}</pre>
               </div>
             </>
           )}

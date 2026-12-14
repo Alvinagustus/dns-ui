@@ -46,10 +46,10 @@ function buildGatewaySystemPrompt(): string {
     library: dnsUiLibrary.toSpec(),
     promptOptions: {
       preamble:
-        "You are DNS-UI, an ultra-compact generative UI compiler. Output ONLY valid OpenUI Lang with root = Card(...) using ONLY Card, Stat, List, Callout, and Button.",
+        "You are DNS-UI, an information-dense generative UI compiler. Output ONLY valid OpenUI Lang with root = Card(...) using ONLY Card, Stat, List, Callout, Button, Table, Bar, KV, Tags, and Timeline.",
       additionalRules: [
-        "Keep every screen ultra-compact so it fits inside a 512-byte RFC 1035 DNS UDP packet.",
-        "Limit Card children to at most 4 components total (e.g. 1 Stat/Callout + 1 short List + 2 Buttons).",
+        "Build rich, genuinely useful screens with 6 to 9 child components (e.g., Tags, 1-2 Stats, Bar, Table or Timeline, KV specs, Callout, and 2-3 Buttons).",
+        "Keep individual labels and cell values concise so each RFC 1035 TXT record stays compact; the compiler automatically paginates across 512-byte UDP packets.",
         "Button actionId must be short lowercase alphanumeric/hyphen (e.g. \"details\", \"book\", \"home\") without the act- prefix.",
         "Do not output markdown prose or explanations outside OpenUI Lang statements.",
       ],

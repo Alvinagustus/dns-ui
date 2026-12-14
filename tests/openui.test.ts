@@ -58,4 +58,32 @@ describe("OpenUI Lang schema & presets", () => {
       expect(missingPropsRes.errors.length).toBeGreaterThan(0);
     }
   });
+
+  it("parses all 10 OpenUI Lang components in one program", () => {
+    const rich = `root = Card("All Ten", "Coverage", [s, l, c, tbl, bar, kv, tags, tl, btn])
+s = Stat("Latency", "12ms", "-4ms")
+l = List(["One", "Two"])
+c = Callout("ok", "Healthy")
+tbl = Table(["ColA", "ColB"], [["R1A", "R1B"], ["R2A", "R2B"]])
+bar = Bar("Quota", 75, 100, "%")
+kv = KV(["Region: us-east", "Tier: Pro"])
+tags = Tags(["DNS", "OpenUI"])
+tl = Timeline(["09:00 - Boot", "09:05 - Ready"])
+btn = Button("Next", "next")`;
+    const parsed = parseOpenUiProgram(rich);
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok) {
+      expect(parsed.card.children.map((child) => child.kind)).toEqual([
+        "Stat",
+        "List",
+        "Callout",
+        "Table",
+        "Bar",
+        "KV",
+        "Tags",
+        "Timeline",
+        "Button",
+      ]);
+    }
+  });
 });

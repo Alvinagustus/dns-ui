@@ -25,7 +25,45 @@ export interface UiButton {
   actionId: string;
 }
 
-export type UiChild = UiStat | UiList | UiCallout | UiButton;
+export interface UiTable {
+  kind: "Table";
+  columns: string[];
+  rows: string[][];
+}
+
+export interface UiBar {
+  kind: "Bar";
+  label: string;
+  value: number;
+  max: number;
+  unit?: string;
+}
+
+export interface UiKv {
+  kind: "KV";
+  entries: string[];
+}
+
+export interface UiTags {
+  kind: "Tags";
+  items: string[];
+}
+
+export interface UiTimeline {
+  kind: "Timeline";
+  steps: string[];
+}
+
+export type UiChild =
+  | UiStat
+  | UiList
+  | UiCallout
+  | UiButton
+  | UiTable
+  | UiBar
+  | UiKv
+  | UiTags
+  | UiTimeline;
 
 export interface UiCard {
   kind: "Card";
@@ -74,6 +112,55 @@ export const ButtonComponent = defineComponent({
   component: null,
 });
 
+export const TableComponent = defineComponent({
+  name: "Table",
+  description: "Compact comparison table with short column headers and row cells.",
+  props: z.object({
+    columns: z.array(z.string()).min(1),
+    rows: z.array(z.array(z.string())).min(1),
+  }),
+  component: null,
+});
+
+export const BarComponent = defineComponent({
+  name: "Bar",
+  description: "Horizontal progress or allocation bar with numeric value, positive max, and optional unit.",
+  props: z.object({
+    label: z.string(),
+    value: z.number(),
+    max: z.number().positive(),
+    unit: z.string().nullable().optional(),
+  }),
+  component: null,
+});
+
+export const KvComponent = defineComponent({
+  name: "KV",
+  description: "Compact key-value spec grid where each entry is 'Key: Value'.",
+  props: z.object({
+    entries: z.array(z.string()).min(1),
+  }),
+  component: null,
+});
+
+export const TagsComponent = defineComponent({
+  name: "Tags",
+  description: "Compact row of status or category badges.",
+  props: z.object({
+    items: z.array(z.string()).min(1),
+  }),
+  component: null,
+});
+
+export const TimelineComponent = defineComponent({
+  name: "Timeline",
+  description: "Chronological step or itinerary sequence where each step is 'Time - Event'.",
+  props: z.object({
+    steps: z.array(z.string()).min(1),
+  }),
+  component: null,
+});
+
 export const CardComponent = defineComponent({
   name: "Card",
   description: "Root screen container with title, optional subtitle, and child components.",
@@ -86,6 +173,11 @@ export const CardComponent = defineComponent({
         ListComponent.ref,
         CalloutComponent.ref,
         ButtonComponent.ref,
+        TableComponent.ref,
+        BarComponent.ref,
+        KvComponent.ref,
+        TagsComponent.ref,
+        TimelineComponent.ref,
       ])
     ),
   }),
@@ -101,6 +193,11 @@ export const dnsUiLibrary = createLibrary({
     ListComponent,
     CalloutComponent,
     ButtonComponent,
+    TableComponent,
+    BarComponent,
+    KvComponent,
+    TagsComponent,
+    TimelineComponent,
   ],
 });
 
