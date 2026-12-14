@@ -41,6 +41,12 @@ export interface GatewayResolveInput {
 
 const DEFAULT_MODEL = "google/gemini-3.6-flash-free";
 
+function cleanGatewayOutput(raw: string): string {
+  const trimmed = raw.trim();
+  const fenced = /^```(?:[a-z0-9_-]+)?\s*\r?\n([\s\S]*?)\r?\n```$/i.exec(trimmed);
+  return fenced ? fenced[1].trim() : trimmed;
+}
+
 function buildGatewaySystemPrompt(): string {
   return generateSystemPrompt({
     cloud: true,
@@ -150,16 +156,28 @@ export class OpenUiGatewayAdapter {
       userPrompt,
     });
 
-    const parsed = parseOpenUiProgram(rawOutput);
+    let candidate = cleanGatewayOutput(rawOutput);
+    let parsed = parseOpenUiProgram(candidate);
     if (!parsed.ok) {
-      throw new GatewayError(
-        `Gateway returned invalid OpenUI Lang: ${parsed.errors.map((e) => e.message).join("; ")}`,
-        502
-      );
+      const errMsg = parsed.errors.map((e) => e.message).join("; ");
+      const retryOutput = await this.completionFn({
+        apiKey,
+        model: this.model,
+        systemPrompt: this.systemPrompt,
+        userPrompt: `${userPrompt}\n\nYour previous response failed OpenUI Lang validation (${errMsg}). Output ONLY valid OpenUI Lang statements starting with root = Card(...), no markdown fences.`,
+      });
+      candidate = cleanGatewayOutput(retryOutput);
+      parsed = parseOpenUiProgram(candidate);
+      if (!parsed.ok) {
+        throw new GatewayError(
+          `Gateway returned invalid OpenUI Lang: ${parsed.errors.map((e) => e.message).join("; ")}`,
+          502
+        );
+      }
     }
 
     return {
-      openuiLang: rawOutput.trim(),
+      openuiLang: candidate,
       source: "gateway",
     };
   }

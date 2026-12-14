@@ -178,4 +178,18 @@ btn = Button("Next", "next")`;
     }
     expect(allTxts.some((t) => t.includes("alvin") && t.includes("3 guests"))).toBe(true);
   });
+
+  it("ignores backslash-containing form labels without breaking OpenUI Lang", async () => {
+    const router = new DnsUiRouter({ dnsPort: 2053 });
+    const askRes = await router.handlePacketAsync(
+      encodeDnsQuery("ask.tokyo-trip.openui.local")
+    );
+    const sid = askRes.meta.sessionId!;
+
+    const res = await router.handlePacketAsync(
+      encodeDnsQuery(`in-name-foo\\.act-book.${sid}.openui.local`)
+    );
+    expect(res.meta.rcode).toBe(0);
+    expect(res.response.length).toBeLessThanOrEqual(MAX_UDP_BYTES);
+  });
 });

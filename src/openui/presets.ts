@@ -128,7 +128,7 @@ export function getPresetInitialScreen(topic: PresetTopic): PresetScreenResult {
 }
 
 function cleanInput(val: string | undefined, fallback: string): string {
-  const cleaned = (val ?? "").replace(/["\r\n]/g, "").trim();
+  const cleaned = (val ?? "").replace(/["\\\r\n]/g, "").trim();
   return cleaned.length > 0 ? cleaned : fallback;
 }
 
@@ -143,14 +143,15 @@ export function resolvePresetAction(
     if (topic === "tokyo-trip" && normalized === "book" && inputs && Object.keys(inputs).length > 0) {
       const guest = cleanInput(inputs.name, "OpenUI Traveler");
       const guests = cleanInput(inputs.guests, "2");
-      const checked = cleanInput(inputs.checked, "0");
+      const checkedRaw = cleanInput(inputs.checked, "");
+      const checkedSummary = checkedRaw ? `#${checkedRaw.replaceAll(" ", ",#")}` : "none";
       return {
         topic,
         screen: normalized,
         openuiLang: `root = Card("Tokyo Confirmed", "Locked in DNS", [c1, s1, kv1, b1, b2])
 c1 = Callout("ok", "Hold: ${guest} (${guests} guests) @ Miyashita")
-s1 = Stat("Ref Code", "DNS-TYO-42", "${checked} checked")
-kv1 = KV(["Guest: ${guest}", "Party Size: ${guests} guests", "Checklist: ${checked} items ready"])
+s1 = Stat("Ref Code", "DNS-TYO-42", "${checkedRaw ? "Verified" : "Pending"}")
+kv1 = KV(["Guest: ${guest}", "Party Size: ${guests} guests", "Checked Items: ${checkedSummary}"])
 b1 = Button("View Hotels", "hotels")
 b2 = Button("Reset Trip", "home")`,
       };

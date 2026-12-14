@@ -68,4 +68,27 @@ s1 = Stat("A", "1")`,
       adapter.resolve({ topic: "t3", clientId: "client-a" })
     ).rejects.toMatchObject({ statusCode: 429 });
   });
+
+  it("strips markdown fences and retries once if Gateway returns invalid OpenUI Lang", async () => {
+    let calls = 0;
+    const adapter = new OpenUiGatewayAdapter({
+      defaultApiKey: "test-key",
+      completionFn: async () => {
+        calls += 1;
+        if (calls === 1) {
+          return `root = BogusWidget("oops")`;
+        }
+        return [
+          "```openui-lang",
+          'root = Card("Recovered", "Retry worked", [s1])',
+          's1 = Stat("Status", "OK")',
+          "```",
+        ].join("\n");
+      },
+    });
+
+    const out = await adapter.resolve({ topic: "recover-me", clientId: "c-retry" });
+    expect(calls).toBe(2);
+    expect(out.openuiLang).toContain('root = Card("Recovered"');
+  });
 });

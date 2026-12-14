@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import {
   decodeDnsResponse,
   encodeTxtQuery,
@@ -7,6 +7,7 @@ import {
   parseWireScreen,
   type DecodedDnsPacket,
   type ParsedDnsScreen,
+  type ParsedUiNode,
 } from "./dnsWire.js";
 
 interface ServerConfig {
@@ -56,28 +57,42 @@ function normalizeQueryInput(raw: string): string {
 function buildActionDomain(
   baseDomain: string,
   formValues: Record<string, string>,
-  checkedItems: Record<string, boolean>
+  checkedItems: Record<string, boolean>,
+  checklistOrder: string[]
 ): string {
   const labels: string[] = [];
   for (const [field, raw] of Object.entries(formValues)) {
-    const cleanField = field.toLowerCase().replace(/[^a-z0-9]/g, "");
+    const cleanField = field.toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 16);
+    const maxValLen = Math.max(1, 59 - cleanField.length);
     const valSlug = raw
       .trim()
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, "-")
       .replace(/^-+|-+$/g, "")
-      .slice(0, 48);
+      .slice(0, maxValLen)
+      .replace(/-+$/g, "");
     if (cleanField && valSlug) {
       labels.push(`in-${cleanField}-${valSlug}`);
     }
   }
-  const checkedCount = Object.values(checkedItems).filter(Boolean).length;
-  if (checkedCount > 0) {
-    labels.push(`in-checked-${checkedCount}`);
+  const checkedIndices = checklistOrder
+    .map((key, i) => (checkedItems[key] ? String(i + 1) : null))
+    .filter((v): v is string => v !== null);
+  if (checkedIndices.length > 0) {
+    const idxSlug = checkedIndices.join("-").slice(0, 52).replace(/-+$/g, "");
+    if (idxSlug) {
+      labels.push(`in-checked-${idxSlug}`);
+    }
   }
   if (labels.length === 0) return baseDomain;
-  const candidate = `${labels.join(".")}.${baseDomain}`;
-  return candidate.length <= 245 ? candidate : baseDomain;
+  let result = baseDomain;
+  for (let i = labels.length - 1; i >= 0; i -= 1) {
+    const next = `${labels[i]}.${result}`;
+    if (next.length <= 245) {
+      result = next;
+    }
+  }
+  return result;
 }
 
 export function App() {
@@ -259,6 +274,246 @@ export function App() {
     ? Math.min(100, Math.round((activePacket.packetBytes / 512) * 100))
     : 0;
 
+  const checklistOrder: string[] = [];
+  if (exchange) {
+    exchange.screen.nodes.forEach((node, idx) => {
+      if (node.kind === "checklist") {
+        node.items.forEach((item) => {
+          checklistOrder.push(`${idx}:${item}`);
+        });
+      }
+    });
+  }
+
+  const renderOrderedNodes = (screen: ParsedDnsScreen): ReactNode[] => {
+    const elements: ReactNode[] = [];
+    const nodes = screen.nodes;
+    let i = 0;
+
+    while (i < nodes.length) {
+      const node = nodes[i];
+
+      if (node.kind === "stat") {
+        const stats: Array<Extract<ParsedUiNode, { kind: "stat" }>> = [];
+        const start = i;
+        while (i < nodes.length && nodes[i].kind === "stat") {
+          stats.push(nodes[i] as Extract<ParsedUiNode, { kind: "stat" }>);
+          i += 1;
+        }
+        elements.push(
+          <div key={`stats-${start}`} className="ui-stats-grid">
+            {stats.map((stat, idx) => (
+              <div key={idx} className="ui-stat">
+                <span className="stat-label">{stat.label}</span>
+                <span className="stat-value">{stat.value}</span>
+                {stat.delta && <span className="stat-delta">{stat.delta}</span>}
+              </div>
+            ))}
+          </div>
+        );
+        continue;
+      }
+
+      if (node.kind === "input") {
+        const inputs: Array<Extract<ParsedUiNode, { kind: "input" }>> = [];
+        const start = i;
+        while (i < nodes.length && nodes[i].kind === "input") {
+          inputs.push(nodes[i] as Extract<ParsedUiNode, { kind: "input" }>);
+          i += 1;
+        }
+        elements.push(
+          <div key={`inputs-${start}`} className="ui-inputs">
+            {inputs.map((inp, idx) => (
+              <label key={idx} className="ui-input-field">
+                <span className="ui-input-label">{inp.label}</span>
+                <input
+                  type="text"
+                  className="ui-text-input"
+                  value={formValues[inp.field] ?? ""}
+                  placeholder={inp.placeholder ?? inp.field}
+                  onChange={(e) =>
+                    setFormValues((prev) => ({ ...prev, [inp.field]: e.target.value }))
+                  }
+                />
+              </label>
+            ))}
+          </div>
+        );
+        continue;
+      }
+
+      if (node.kind === "button") {
+        const buttons: Array<Extract<ParsedUiNode, { kind: "button" }>> = [];
+        const start = i;
+        while (i < nodes.length && nodes[i].kind === "button") {
+          buttons.push(nodes[i] as Extract<ParsedUiNode, { kind: "button" }>);
+          i += 1;
+        }
+        elements.push(
+          <div key={`actions-${start}`} className="ui-actions">
+            {buttons.map((btn, idx) => {
+              const liveDomain = buildActionDomain(
+                btn.domain,
+                formValues,
+                checkedItems,
+                checklistOrder
+              );
+              return (
+                <button
+                  key={idx}
+                  type="button"
+                  className="dns-action-btn"
+                  disabled={loading}
+                  onClick={() => void resolveDomain(liveDomain)}
+                >
+                  <span className="btn-title">{btn.label}</span>
+                  <code className="btn-domain">{liveDomain}</code>
+                </button>
+              );
+            })}
+          </div>
+        );
+        continue;
+      }
+
+      if (node.kind === "tags") {
+        elements.push(
+          <div key={`tags-${i}`} className="ui-tags">
+            {node.items.map((tag, j) => (
+              <span key={j} className="ui-tag">
+                {tag}
+              </span>
+            ))}
+          </div>
+        );
+      } else if (node.kind === "bar") {
+        const pct = Math.max(0, Math.min(100, Math.round((node.value / node.max) * 100)));
+        elements.push(
+          <div key={`bar-${i}`} className="ui-bar">
+            <div className="ui-bar-head">
+              <span>{node.label}</span>
+              <span>
+                {node.value} / {node.max}
+                {node.unit ? ` ${node.unit}` : ""} ({pct}%)
+              </span>
+            </div>
+            <div className="budget-track">
+              <div className="budget-fill" style={{ width: `${pct}%` }} />
+            </div>
+          </div>
+        );
+      } else if (node.kind === "callout") {
+        elements.push(
+          <div key={`callout-${i}`} className={`callout callout-${node.tone}`}>
+            {node.text}
+          </div>
+        );
+      } else if (node.kind === "table") {
+        elements.push(
+          <div key={`table-${i}`} className="ui-table-wrap">
+            <table className="ui-table">
+              <thead>
+                <tr>
+                  {node.columns.map((col, j) => (
+                    <th key={j}>{col}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {node.rows.map((row, rIdx) => (
+                  <tr key={rIdx}>
+                    {node.columns.map((_, cIdx) => (
+                      <td key={cIdx}>{row[cIdx] ?? ""}</td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        );
+      } else if (node.kind === "kv") {
+        elements.push(
+          <div key={`kv-${i}`} className="ui-kv-grid">
+            {node.entries.map((entry, j) => {
+              const sep = entry.indexOf(":");
+              const k = sep > 0 ? entry.slice(0, sep).trim() : `Spec ${j + 1}`;
+              const v = sep > 0 ? entry.slice(sep + 1).trim() : entry;
+              return (
+                <div key={j} className="ui-kv-item">
+                  <span className="ui-kv-key">{k}</span>
+                  <span className="ui-kv-val">{v}</span>
+                </div>
+              );
+            })}
+          </div>
+        );
+      } else if (node.kind === "timeline") {
+        elements.push(
+          <ol key={`tl-${i}`} className="ui-timeline">
+            {node.steps.map((step, j) => (
+              <li key={j} className="ui-timeline-step">
+                {step}
+              </li>
+            ))}
+          </ol>
+        );
+      } else if (node.kind === "list") {
+        elements.push(
+          <ul key={`list-${i}`} className="ui-list">
+            {node.items.map((item, j) => (
+              <li key={j}>{item}</li>
+            ))}
+          </ul>
+        );
+      } else if (node.kind === "checklist") {
+        const chkIdx = i;
+        elements.push(
+          <div key={`chk-${i}`} className="ui-checklist">
+            {node.items.map((item) => {
+              const key = `${chkIdx}:${item}`;
+              const checked = Boolean(checkedItems[key]);
+              return (
+                <label key={key} className="ui-check-item">
+                  <input
+                    type="checkbox"
+                    checked={checked}
+                    onChange={(e) =>
+                      setCheckedItems((prev) => ({
+                        ...prev,
+                        [key]: e.target.checked,
+                      }))
+                    }
+                  />
+                  <span className={checked ? "ui-check-done" : ""}>{item}</span>
+                </label>
+              );
+            })}
+          </div>
+        );
+      }
+
+      i += 1;
+    }
+
+    if (screen.nextPage) {
+      elements.push(
+        <div key="next-page-actions" className="ui-actions">
+          <button
+            type="button"
+            className="dns-action-btn dns-next-btn"
+            disabled={loading}
+            onClick={() => void resolveDomain(screen.nextPage!.domain)}
+          >
+            <span className="btn-title">{screen.nextPage.label} →</span>
+            <code className="btn-domain">{screen.nextPage.domain}</code>
+          </button>
+        </div>
+      );
+    }
+
+    return elements;
+  };
+
   return (
     <div className="shell">
       <header className="topbar">
@@ -373,201 +628,7 @@ export function App() {
                 )}
               </div>
 
-              {exchange.screen.nodes
-                .filter((n) => n.kind === "tags")
-                .map((tags, idx) => (
-                  <div key={idx} className="ui-tags">
-                    {tags.items.map((tag, j) => (
-                      <span key={j} className="ui-tag">
-                        {tag}
-                      </span>
-                    ))}
-                  </div>
-                ))}
-
-              <div className="ui-stats-grid">
-                {exchange.screen.nodes
-                  .filter((n) => n.kind === "stat")
-                  .map((stat, idx) => (
-                    <div key={idx} className="ui-stat">
-                      <span className="stat-label">{stat.label}</span>
-                      <span className="stat-value">{stat.value}</span>
-                      {stat.delta && <span className="stat-delta">{stat.delta}</span>}
-                    </div>
-                  ))}
-              </div>
-
-              {exchange.screen.nodes
-                .filter((n) => n.kind === "bar")
-                .map((bar, idx) => {
-                  const pct = Math.max(0, Math.min(100, Math.round((bar.value / bar.max) * 100)));
-                  return (
-                    <div key={idx} className="ui-bar">
-                      <div className="ui-bar-head">
-                        <span>{bar.label}</span>
-                        <span>
-                          {bar.value} / {bar.max}
-                          {bar.unit ? ` ${bar.unit}` : ""} ({pct}%)
-                        </span>
-                      </div>
-                      <div className="budget-track">
-                        <div className="budget-fill" style={{ width: `${pct}%` }} />
-                      </div>
-                    </div>
-                  );
-                })}
-
-              {exchange.screen.nodes
-                .filter((n) => n.kind === "callout")
-                .map((c, idx) => (
-                  <div key={idx} className={`callout callout-${c.tone}`}>
-                    {c.text}
-                  </div>
-                ))}
-
-              {exchange.screen.nodes
-                .filter((n) => n.kind === "table")
-                .map((tbl, idx) => (
-                  <div key={idx} className="ui-table-wrap">
-                    <table className="ui-table">
-                      <thead>
-                        <tr>
-                          {tbl.columns.map((col, j) => (
-                            <th key={j}>{col}</th>
-                          ))}
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {tbl.rows.map((row, rIdx) => (
-                          <tr key={rIdx}>
-                            {tbl.columns.map((_, cIdx) => (
-                              <td key={cIdx}>{row[cIdx] ?? ""}</td>
-                            ))}
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                ))}
-
-              {exchange.screen.nodes
-                .filter((n) => n.kind === "kv")
-                .map((kv, idx) => (
-                  <div key={idx} className="ui-kv-grid">
-                    {kv.entries.map((entry, j) => {
-                      const sep = entry.indexOf(":");
-                      const k = sep > 0 ? entry.slice(0, sep).trim() : `Spec ${j + 1}`;
-                      const v = sep > 0 ? entry.slice(sep + 1).trim() : entry;
-                      return (
-                        <div key={j} className="ui-kv-item">
-                          <span className="ui-kv-key">{k}</span>
-                          <span className="ui-kv-val">{v}</span>
-                        </div>
-                      );
-                    })}
-                  </div>
-                ))}
-
-              {exchange.screen.nodes
-                .filter((n) => n.kind === "timeline")
-                .map((tl, idx) => (
-                  <ol key={idx} className="ui-timeline">
-                    {tl.steps.map((step, j) => (
-                      <li key={j} className="ui-timeline-step">
-                        {step}
-                      </li>
-                    ))}
-                  </ol>
-                ))}
-
-              {exchange.screen.nodes
-                .filter((n) => n.kind === "list")
-                .map((list, idx) => (
-                  <ul key={idx} className="ui-list">
-                    {list.items.map((item, j) => (
-                      <li key={j}>{item}</li>
-                    ))}
-                  </ul>
-                ))}
-
-              {exchange.screen.nodes.some((n) => n.kind === "input") && (
-                <div className="ui-inputs">
-                  {exchange.screen.nodes
-                    .filter((n) => n.kind === "input")
-                    .map((inp, idx) => (
-                      <label key={idx} className="ui-input-field">
-                        <span className="ui-input-label">{inp.label}</span>
-                        <input
-                          type="text"
-                          className="ui-text-input"
-                          value={formValues[inp.field] ?? ""}
-                          placeholder={inp.placeholder ?? inp.field}
-                          onChange={(e) =>
-                            setFormValues((prev) => ({ ...prev, [inp.field]: e.target.value }))
-                          }
-                        />
-                      </label>
-                    ))}
-                </div>
-              )}
-
-              {exchange.screen.nodes
-                .filter((n) => n.kind === "checklist")
-                .map((chk, idx) => (
-                  <div key={idx} className="ui-checklist">
-                    {chk.items.map((item) => {
-                      const key = `${idx}:${item}`;
-                      const checked = Boolean(checkedItems[key]);
-                      return (
-                        <label key={key} className="ui-check-item">
-                          <input
-                            type="checkbox"
-                            checked={checked}
-                            onChange={(e) =>
-                              setCheckedItems((prev) => ({
-                                ...prev,
-                                [key]: e.target.checked,
-                              }))
-                            }
-                          />
-                          <span className={checked ? "ui-check-done" : ""}>{item}</span>
-                        </label>
-                      );
-                    })}
-                  </div>
-                ))}
-
-              <div className="ui-actions">
-                {exchange.screen.nodes
-                  .filter((n) => n.kind === "button")
-                  .map((btn, idx) => {
-                    const liveDomain = buildActionDomain(btn.domain, formValues, checkedItems);
-                    return (
-                      <button
-                        key={idx}
-                        type="button"
-                        className="dns-action-btn"
-                        disabled={loading}
-                        onClick={() => void resolveDomain(liveDomain)}
-                      >
-                        <span className="btn-title">{btn.label}</span>
-                        <code className="btn-domain">{liveDomain}</code>
-                      </button>
-                    );
-                  })}
-
-                {exchange.screen.nextPage && (
-                  <button
-                    type="button"
-                    className="dns-action-btn dns-next-btn"
-                    disabled={loading}
-                    onClick={() => void resolveDomain(exchange.screen.nextPage!.domain)}
-                  >
-                    <span className="btn-title">{exchange.screen.nextPage.label} →</span>
-                    <code className="btn-domain">{exchange.screen.nextPage.domain}</code>
-                  </button>
-                )}
-              </div>
+              {renderOrderedNodes(exchange.screen)}
             </article>
           )}
         </section>

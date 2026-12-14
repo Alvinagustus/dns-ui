@@ -275,7 +275,7 @@ export class DnsUiRouter {
       const sid = labels[labels.length - 1];
       const inputs: Record<string, string> = {};
       for (const label of labels.slice(0, -2).slice(0, 8)) {
-        const match = /^in-([a-z0-9]+)-(.+)$/.exec(label);
+        const match = /^in-([a-z0-9]+)-([a-z0-9-]+)$/.exec(label);
         if (match) {
           inputs[match[1]] = match[2].replaceAll("-", " ").trim();
         }
