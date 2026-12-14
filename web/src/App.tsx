@@ -31,6 +31,19 @@ const PRESET_PILLS = [
   { label: "index", qname: "index.openui.local" },
 ];
 
+function normalizeQueryInput(raw: string): string {
+  const trimmed = raw.trim().toLowerCase();
+  if (!trimmed) return "";
+  if (trimmed === "openui.local" || trimmed.endsWith(".openui.local")) {
+    return trimmed;
+  }
+  const slug = trimmed
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 60);
+  return slug ? `ask.${slug}.openui.local` : "index.openui.local";
+}
+
 export function App() {
   const [config, setConfig] = useState<ServerConfig>({
     dnsPort: 2053,
@@ -49,7 +62,7 @@ export function App() {
 
   const resolveDomain = useCallback(
     async (targetDomain: string, overrideMode?: "preset" | "gateway") => {
-      const qname = targetDomain.trim().toLowerCase();
+      const qname = normalizeQueryInput(targetDomain);
       if (!qname) return;
 
       setQueryInput(qname);
@@ -190,7 +203,7 @@ export function App() {
             className="query-input"
             value={queryInput}
             onChange={(e) => setQueryInput(e.target.value)}
-            placeholder="ask.tokyo-trip.openui.local"
+            placeholder="paris coffee or ask.tokyo-trip.openui.local"
             aria-label="DNS subdomain query"
           />
           <button type="submit" className="btn-resolve" disabled={loading}>
