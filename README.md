@@ -117,12 +117,13 @@ Each `TXT` record encodes a compact pipe-delimited UI primitive (`<= 180` bytes)
 
 | Prefix | Meaning | Example |
 | :--- | :--- | :--- |
-| `T\|` | Card title & subtitle | `T\|Tokyo 3-Day Sprint\|Shibuya + Asakusa` |
-| `S\|` | Stat label, value, delta | `S\|Est. Cost\|$1,180\|On budget` |
-| `L\|` | List item & detail | `L\|Day 1\|Senso-ji -> Akihabara` |
-| `C\|` | Callout variant & text | `C\|info\|ICOCA/Suica works on all metro lines` |
-| `B\|` | Action button & target domain | `B\|Hotels\|act-hotels.s101.openui.local` |
-| `M\|` | Metadata (`sid`, `src`, `p=1/2`, `next=...`) | `M\|sid=s101\|src=preset\|p=1/2\|next=p2.s101.openui.local` |
+| `v=1\|` | Packet header (`sid`, `p=n/total`, `src`) | `v=1\|sid=s101\|p=1/1\|src=preset` |
+| `1\|card\|` | Card title & subtitle | `1\|card\|Tokyo 4D/3N\|Shibuya & Tsukiji` |
+| `2\|stat\|` | Stat label, value, optional delta | `2\|stat\|Budget\|$1,420\|-8%` |
+| `3\|list\|` | Semicolon-separated list items | `3\|list\|Shibuya Sky;Tsukiji 07:00;Senso-ji` |
+| `4\|callout\|` | Callout tone & message | `4\|callout\|info\|ICOCA/Suica works on all metro lines` |
+| `5\|btn\|` | Action button label & target domain | `5\|btn\|Hotels\|act-hotels.s101.openui.local` |
+| `6\|next\|` | Pagination pointer (when > 1 page) | `6\|next\|p2.s101.openui.local` |
 
 Action targets are also emitted as `SRV` records in the DNS `additional` section (`priority=10`, `weight=0`, `port=2053`, `target=<subdomain>`).
 
