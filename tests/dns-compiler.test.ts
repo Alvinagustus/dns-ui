@@ -1,0 +1,91 @@
+import dnsPacket from "dns-packet";
+import { describe, expect, it } from "vitest";
+import {
+  MAX_TXT_BYTES,
+  MAX_UDP_BYTES,
+  compileCardToDnsPages,
+} from "../src/dns/compiler.js";
+import { encodeDnsQuery } from "../src/dns/codec.js";
+import { DnsUiRouter } from "../src/dns/router.js";
+import type { UiCard } from "../src/openui/library.js";
+
+function extractTxtStrings(buf: Buffer): string[] {
+  const pkt = dnsPacket.decode(buf);
+  const out: string[] = [];
+  for (const ans of pkt.answers ?? []) {
+    if (ans.type === "TXT") {
+      if (Array.isArray(ans.data)) {
+        out.push(ans.data.map((d) => d.toString()).join(""));
+      } else {
+        out.push(ans.data.toString());
+      }
+    }
+  }
+  return out;
+}
+
+describe("RFC 1035 DNS compiler & router", () => {
+  it("keeps every preset and action transition within 512B UDP and 180B TXT caps", async () => {
+    const router = new DnsUiRouter({ dnsPort: 2053 });
+    const askRes = await router.handlePacketAsync(
+      encodeDnsQuery("ask.tokyo-trip.openui.local")
+    );
+    expect(askRes.meta.rcode).toBe(0);
+    expect(askRes.response.length).toBeLessThanOrEqual(MAX_UDP_BYTES);
+
+    const txts = extractTxtStrings(askRes.response);
+    expect(txts.length).toBeGreaterThan(2);
+    for (const line of txts) {
+      expect(Buffer.byteLength(line, "utf8")).toBeLessThanOrEqual(MAX_TXT_BYTES);
+    }
+
+    const btnLine = txts.find((t) => t.startsWith("5|btn|Hotels|"));
+    expect(btnLine).toBeDefined();
+    const actionDomain = btnLine!.split("|")[3];
+
+    const actRes = await router.handlePacketAsync(encodeDnsQuery(actionDomain));
+    expect(actRes.meta.rcode).toBe(0);
+    expect(actRes.response.length).toBeLessThanOrEqual(MAX_UDP_BYTES);
+    const actTxts = extractTxtStrings(actRes.response);
+    expect(actTxts.some((t) => t.includes("Tokyo Hotels"))).toBe(true);
+  });
+
+  it("auto-paginates oversized Cards into <=512B pages with p<n> links", () => {
+    const hugeCard: UiCard = {
+      kind: "Card",
+      title: "Large Telemetry Screen",
+      subtitle: "Automatic DNS UDP 512B pagination test",
+      children: Array.from({ length: 12 }, (_, i) => ({
+        kind: "Stat" as const,
+        label: `Cluster Node ${i + 1}`,
+        value: `${90 + i}%`,
+        delta: `+${i}ms`,
+      })),
+    };
+
+    const pages = compileCardToDnsPages(hugeCard, {
+      sessionId: "s999",
+      source: "preset",
+      dnsPort: 2053,
+      queryDomain: "ask.huge.openui.local",
+    });
+
+    expect(pages.length).toBeGreaterThanOrEqual(2);
+    expect(pages[0].txtRecords.some((t) => t === "9|next|Page 2|p2.s999.openui.local")).toBe(true);
+
+    for (const p of pages) {
+      expect(p.byteLength).toBeLessThanOrEqual(MAX_UDP_BYTES);
+      for (const line of p.txtRecords) {
+        expect(Buffer.byteLength(line, "utf8")).toBeLessThanOrEqual(MAX_TXT_BYTES);
+      }
+    }
+  });
+
+  it("returns FORMERR (rcode 1) on malformed binary packets without crashing", async () => {
+    const router = new DnsUiRouter();
+    const res = await router.handlePacketAsync(Buffer.from([0x00, 0x01, 0xff]));
+    expect(res.meta.rcode).toBe(1);
+    const decoded = dnsPacket.decode(res.response);
+    expect((decoded.flags ?? 0) & 0x0f).toBe(1);
+  });
+});
