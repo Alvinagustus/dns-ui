@@ -88,4 +88,29 @@ describe("RFC 1035 DNS compiler & router", () => {
     const decoded = dnsPacket.decode(res.response);
     expect((decoded.flags ?? 0) & 0x0f).toBe(1);
   });
+
+  it("paginates index.openui.local cleanly to p2.idx.openui.local", async () => {
+    const router = new DnsUiRouter();
+    const p1Query = dnsPacket.encode({
+      type: "query",
+      id: 11,
+      flags: dnsPacket.RECURSION_DESIRED,
+      questions: [{ type: "TXT", name: "index.openui.local" }],
+    });
+    const p1 = await router.handlePacketAsync(p1Query);
+    expect(p1.meta.rcode).toBe(0);
+    expect(p1.meta.page).toBe(1);
+    expect(p1.meta.totalPages).toBe(2);
+
+    const p2Query = dnsPacket.encode({
+      type: "query",
+      id: 12,
+      flags: dnsPacket.RECURSION_DESIRED,
+      questions: [{ type: "TXT", name: "p2.idx.openui.local" }],
+    });
+    const p2 = await router.handlePacketAsync(p2Query);
+    expect(p2.meta.rcode).toBe(0);
+    expect(p2.meta.page).toBe(2);
+    expect(p2.meta.bytes).toBeLessThanOrEqual(MAX_UDP_BYTES);
+  });
 });

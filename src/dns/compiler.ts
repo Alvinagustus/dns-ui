@@ -50,7 +50,7 @@ function compileChildRecords(
   child: UiChild,
   sessionId: string,
   suffix: string
-): { txt: string[]; srv?: SrvAnswer; dnsPortHint?: string } {
+): { txt: string[]; srv?: SrvAnswer } {
   switch (child.kind) {
     case "Stat": {
       const fields = child.delta

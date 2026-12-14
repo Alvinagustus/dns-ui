@@ -75,7 +75,7 @@ function tryServeStatic(
   const resolvedRoot = path.resolve(staticDir);
   const candidate = path.resolve(resolvedRoot, relPath);
 
-  if (!candidate.startsWith(resolvedRoot)) {
+  if (candidate !== resolvedRoot && !candidate.startsWith(resolvedRoot + path.sep)) {
     return false;
   }
 
@@ -105,92 +105,104 @@ export function startHttpServer(
   const staticDir = options.staticDir ?? path.resolve(process.cwd(), "dist/web");
 
   const server = http.createServer(async (req, res) => {
-    const url = new URL(req.url ?? "/", `http://${host}:${port}`);
+    try {
+      const url = new URL(req.url ?? "/", `http://${host}:${port}`);
 
-    if (req.method === "GET" && url.pathname === "/health") {
-      sendJson(res, 200, {
-        ok: true,
-        udpPort: options.udpPort,
-        httpPort: port,
-      });
-      return;
-    }
+      if (req.method === "GET" && url.pathname === "/health") {
+        sendJson(res, 200, {
+          ok: true,
+          udpPort: options.udpPort,
+          httpPort: port,
+        });
+        return;
+      }
 
-    if (req.method === "GET" && url.pathname === "/api/config") {
-      sendJson(res, 200, {
-        dnsPort: options.udpPort,
-        httpPort: port,
-        gatewayAvailable: Boolean(options.gatewayAvailable),
-        presets: PRESET_TOPICS,
-      });
-      return;
-    }
+      if (req.method === "GET" && url.pathname === "/api/config") {
+        sendJson(res, 200, {
+          dnsPort: options.udpPort,
+          httpPort: port,
+          gatewayAvailable: Boolean(options.gatewayAvailable),
+          presets: PRESET_TOPICS,
+        });
+        return;
+      }
 
-    if (url.pathname === "/dns-query") {
-      try {
-        let queryBuffer: Buffer;
-        if (req.method === "POST") {
-          queryBuffer = await readRequestBody(req);
-        } else if (req.method === "GET") {
-          const encoded = url.searchParams.get("dns");
-          if (!encoded) {
-            sendJson(res, 400, { error: "Missing dns query parameter" });
+      if (url.pathname === "/dns-query") {
+        try {
+          let queryBuffer: Buffer;
+          if (req.method === "POST") {
+            queryBuffer = await readRequestBody(req);
+          } else if (req.method === "GET") {
+            const encoded = url.searchParams.get("dns");
+            if (!encoded) {
+              sendJson(res, 400, { error: "Missing dns query parameter" });
+              return;
+            }
+            queryBuffer = Buffer.from(encoded, "base64url");
+            if (queryBuffer.length > MAX_DOH_BODY_BYTES) {
+              sendJson(res, 413, { error: "DNS query exceeds 4096 bytes" });
+              return;
+            }
+          } else {
+            sendJson(res, 405, { error: "Method not allowed" });
             return;
           }
-          queryBuffer = Buffer.from(encoded, "base64url");
-        } else {
-          sendJson(res, 405, { error: "Method not allowed" });
-          return;
-        }
 
-        if (queryBuffer.length < 12) {
-          const { response } = await router.handlePacketAsync(queryBuffer);
-          res.writeHead(400, {
+          if (queryBuffer.length < 12) {
+            const { response } = await router.handlePacketAsync(queryBuffer);
+            res.writeHead(400, {
+              "Content-Type": "application/dns-message",
+              "Cache-Control": "no-store",
+              "X-DNS-Packet-Bytes": String(response.length),
+            });
+            res.end(response);
+            return;
+          }
+
+          const rawMode = req.headers["x-openui-mode"];
+          const mode = rawMode === "gateway" ? "gateway" : "preset";
+          const rawKey = req.headers["x-openui-key"];
+          const byokApiKey = typeof rawKey === "string" ? rawKey : undefined;
+          const clientId = req.socket.remoteAddress ?? "local";
+
+          const { response, meta } = await router.handlePacketAsync(queryBuffer, {
+            mode,
+            byokApiKey,
+            clientId,
+          });
+          const status = meta.rcode === 1 ? 400 : 200;
+          res.writeHead(status, {
             "Content-Type": "application/dns-message",
             "Cache-Control": "no-store",
             "X-DNS-Packet-Bytes": String(response.length),
+            "X-DNS-Rcode": String(meta.rcode),
+            ...(meta.sessionId ? { "X-DNS-Session": meta.sessionId } : {}),
           });
           res.end(response);
-          return;
+        } catch (err) {
+          if (err instanceof GatewayError) {
+            sendJson(res, err.statusCode, { error: err.message });
+            return;
+          }
+          sendJson(res, 400, {
+            error: err instanceof Error ? err.message : "Invalid DoH request",
+          });
         }
-
-        const rawMode = req.headers["x-openui-mode"];
-        const mode = rawMode === "gateway" ? "gateway" : "preset";
-        const rawKey = req.headers["x-openui-key"];
-        const byokApiKey = typeof rawKey === "string" ? rawKey : undefined;
-        const clientId = req.socket.remoteAddress ?? "local";
-
-        const { response, meta } = await router.handlePacketAsync(queryBuffer, {
-          mode,
-          byokApiKey,
-          clientId,
-        });
-        const status = meta.rcode === 1 ? 400 : 200;
-        res.writeHead(status, {
-          "Content-Type": "application/dns-message",
-          "Cache-Control": "no-store",
-          "X-DNS-Packet-Bytes": String(response.length),
-          "X-DNS-Rcode": String(meta.rcode),
-          ...(meta.sessionId ? { "X-DNS-Session": meta.sessionId } : {}),
-        });
-        res.end(response);
-      } catch (err) {
-        if (err instanceof GatewayError) {
-          sendJson(res, err.statusCode, { error: err.message });
-          return;
-        }
-        sendJson(res, 400, {
-          error: err instanceof Error ? err.message : "Invalid DoH request",
-        });
+        return;
       }
-      return;
-    }
 
-    if (req.method === "GET" && tryServeStatic(staticDir, url.pathname, res)) {
-      return;
-    }
+      if (req.method === "GET" && tryServeStatic(staticDir, url.pathname, res)) {
+        return;
+      }
 
-    sendJson(res, 404, { error: "Not found" });
+      sendJson(res, 404, { error: "Not found" });
+    } catch {
+      if (!res.headersSent) {
+        sendJson(res, 400, { error: "Malformed request" });
+      } else if (!res.writableEnded) {
+        res.end();
+      }
+    }
   });
 
   return new Promise((resolve, reject) => {

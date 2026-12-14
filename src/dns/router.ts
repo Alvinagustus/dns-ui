@@ -353,7 +353,10 @@ export class DnsUiRouter {
     if (labels.length === 2 && /^p\d+$/.test(labels[0])) {
       const pageNum = Number(labels[0].slice(1));
       const sid = labels[1];
-      const existing = this.sessions.get(sid);
+      const existing =
+        sid === "idx"
+          ? this.compileSession("idx", "index", INDEX_OPENUI_LANG, "preset", qname)
+          : this.sessions.get(sid);
       if (!existing || pageNum < 1 || pageNum > existing.pages.length) {
         const response = encodeDnsResponse(query, [], [], 3);
         return {

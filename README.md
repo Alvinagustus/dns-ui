@@ -123,9 +123,9 @@ Each `TXT` record encodes a compact pipe-delimited UI primitive (`<= 180` bytes)
 | `3\|list\|` | Semicolon-separated list items | `3\|list\|Shibuya Sky;Tsukiji 07:00;Senso-ji` |
 | `4\|callout\|` | Callout tone & message | `4\|callout\|info\|ICOCA/Suica works on all metro lines` |
 | `5\|btn\|` | Action button label & target domain | `5\|btn\|Hotels\|act-hotels.s101.openui.local` |
-| `6\|next\|` | Pagination pointer (when > 1 page) | `6\|next\|p2.s101.openui.local` |
+| `9\|next\|` | Pagination pointer (when > 1 page) | `9\|next\|Page 2\|p2.s101.openui.local` |
 
-Action targets are also emitted as `SRV` records in the DNS `additional` section (`priority=10`, `weight=0`, `port=2053`, `target=<subdomain>`).
+Action targets are also emitted as `SRV` records in the DNS `additional` section (`priority=10`, `weight=10`, `port=2053`, `target=<subdomain>`).
 
 ---
 
