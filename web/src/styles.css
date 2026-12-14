@@ -88,8 +88,16 @@ body {
   padding: 6px 10px;
   font-family: var(--mono);
   font-size: 12px;
+  white-space: nowrap;
+  flex-shrink: 0;
   cursor: pointer;
   transition: border-color 0.15s ease, color 0.15s ease;
+}
+
+button:focus-visible,
+input:focus-visible {
+  outline: 2px solid var(--emerald);
+  outline-offset: 2px;
 }
 
 .pill:hover,
@@ -125,7 +133,8 @@ body {
 }
 
 .byok-input {
-  width: 190px;
+  width: 100%;
+  max-width: 220px;
 }
 
 .btn-resolve {
@@ -434,8 +443,28 @@ body {
   max-height: 240px;
 }
 
+.error-hint {
+  color: var(--muted);
+}
+
 @media (max-width: 960px) {
   .split {
     grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 480px) {
+  .topbar,
+  .split {
+    padding: 12px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition: none !important;
+    transform: none !important;
   }
 }

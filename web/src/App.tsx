@@ -221,7 +221,11 @@ export function App() {
       </header>
 
       <main className="split">
-        <section className="pane pane-ui" aria-label="DNS-Rendered OpenUI Surface">
+        <section
+          className="pane pane-ui"
+          aria-label="DNS-Rendered OpenUI Surface"
+          aria-live="polite"
+        >
           <div className="pane-head">
             <span className="pane-label">RENDERED DNS SURFACE</span>
             {exchange && (
@@ -233,7 +237,10 @@ export function App() {
 
           {error && (
             <div className="callout callout-warn" role="alert">
-              <strong>DNS Error:</strong> {error}
+              <strong>DNS Error:</strong> {error}{" "}
+              <span className="error-hint">
+                Select a preset above or switch back to Presets mode.
+              </span>
             </div>
           )}
 
