@@ -420,7 +420,7 @@ export function App() {
         );
       } else if (node.kind === "table") {
         elements.push(
-          <div key={`table-${i}`} className="ui-table-wrap">
+          <div key={`table-${i}`} className="ui-table-wrap" tabIndex={0} role="region" aria-label="Data table">
             <table className="ui-table">
               <thead>
                 <tr>
@@ -551,7 +551,7 @@ export function App() {
           className="query-form"
           onSubmit={(e) => {
             e.preventDefault();
-            void resolveDomain(queryInput);
+            if (!loading) void resolveDomain(queryInput);
           }}
         >
           <input
@@ -570,6 +570,7 @@ export function App() {
         <div className="mode-controls">
           <button
             type="button"
+            aria-pressed={mode === "preset"}
             className={`mode-btn ${mode === "preset" ? "mode-active" : ""}`}
             onClick={() => setMode("preset")}
           >
@@ -577,6 +578,7 @@ export function App() {
           </button>
           <button
             type="button"
+            aria-pressed={mode === "gateway"}
             className={`mode-btn ${mode === "gateway" ? "mode-active" : ""}`}
             onClick={() => setMode("gateway")}
             title={
@@ -606,12 +608,11 @@ export function App() {
         <section
           className="pane pane-ui"
           aria-label="DNS-Rendered OpenUI Surface"
-          aria-live="polite"
         >
           <div className="pane-head">
             <span className="pane-label">RENDERED DNS SURFACE</span>
             {exchange && (
-              <span className="session-badge">
+              <span className="session-badge" aria-live="polite">
                 sid={exchange.screen.sessionId} ·{" "}
                 {exchange.packets.length > 1
                   ? `${exchange.packets.length} pkts (${exchange.totalBytes} B)`
@@ -665,13 +666,12 @@ export function App() {
           </div>
 
           {exchange && exchange.packets.length > 1 && (
-            <div className="packet-chain" role="tablist" aria-label="Assembled DNS packets">
+            <div className="packet-chain" role="group" aria-label="Assembled DNS packets">
               {exchange.packets.map((pkt, idx) => (
                 <button
                   key={pkt.qname}
                   type="button"
-                  role="tab"
-                  aria-selected={idx === selectedPacketIdx}
+                  aria-pressed={idx === selectedPacketIdx}
                   className={`pill ${idx === selectedPacketIdx ? "pill-active" : ""}`}
                   onClick={() => setSelectedPacketIdx(idx)}
                 >
@@ -698,7 +698,7 @@ export function App() {
 
           <div className="cli-box">
             <div className="cli-row">
-              <code>{digCmd}</code>
+              <code tabIndex={0} role="region" aria-label="dig command">{digCmd}</code>
               <button
                 type="button"
                 className="copy-btn"
@@ -708,7 +708,7 @@ export function App() {
               </button>
             </div>
             <div className="cli-row">
-              <code>{cliCmd}</code>
+              <code tabIndex={0} role="region" aria-label="npm dns command">{cliCmd}</code>
               <button
                 type="button"
                 className="copy-btn"
@@ -726,7 +726,7 @@ export function App() {
                   <div className="wire-section-title">
                     OPENUI LANG SOURCE (@openuidev/lang-core · {exchange.screen.source ?? "preset"})
                   </div>
-                  <pre className="hex-dump">{openuiLang}</pre>
+                  <pre className="hex-dump" tabIndex={0} role="region" aria-label="OpenUI Lang source">{openuiLang}</pre>
                 </div>
               )}
 
@@ -754,7 +754,7 @@ export function App() {
 
               <div className="wire-section">
                 <div className="wire-section-title">RAW RFC 1035 HEX DUMP</div>
-                <pre className="hex-dump">{activePacket.hexDump}</pre>
+                <pre className="hex-dump" tabIndex={0} role="region" aria-label="Raw RFC 1035 hex dump">{activePacket.hexDump}</pre>
               </div>
             </>
           )}
