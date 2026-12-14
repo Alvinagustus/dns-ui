@@ -44,6 +44,7 @@ export function App() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [exchange, setExchange] = useState<WireExchange | null>(null);
+  const [openuiLang, setOpenuiLang] = useState<string | null>(null);
   const [copiedCmd, setCopiedCmd] = useState<string | null>(null);
 
   const resolveDomain = useCallback(
@@ -103,6 +104,18 @@ export function App() {
           screen,
           hexDump: formatHexDump(rawBuf),
         });
+        if (screen.sessionId) {
+          void fetch(`/api/session?sid=${encodeURIComponent(screen.sessionId)}`)
+            .then((r) => (r.ok ? (r.json() as Promise<{ openuiLang?: string }>) : null))
+            .then((data) => {
+              setOpenuiLang(data?.openuiLang ?? null);
+            })
+            .catch(() => {
+              setOpenuiLang(null);
+            });
+        } else {
+          setOpenuiLang(null);
+        }
       } catch (err) {
         setError(err instanceof Error ? err.message : String(err));
       } finally {
@@ -365,6 +378,15 @@ export function App() {
 
           {exchange && (
             <>
+              {openuiLang && (
+                <div className="wire-section">
+                  <div className="wire-section-title">
+                    OPENUI LANG SOURCE (@openuidev/lang-core · {exchange.screen.source ?? "preset"})
+                  </div>
+                  <pre className="hex-dump">{openuiLang}</pre>
+                </div>
+              )}
+
               <div className="wire-section">
                 <div className="wire-section-title">
                   TXT RECORDS ({exchange.decoded.txtRecords.length}) · SRV ({exchange.decoded.srvRecords.length})

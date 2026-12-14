@@ -105,7 +105,7 @@ Offline presets work out of the box with no credentials. To enable live **OpenUI
    DNS_PORT=2053
    PORT=3000
    THESYS_API_KEY=your_key_here
-   OPENUI_MODEL=openai/gpt-5.4-free
+   OPENUI_MODEL=google/gemini-3.6-flash-free
    ```
 2. Restart `npm run demo`. Your key stays strictly server-side (`src/openui/gateway.ts`) and is never exposed to browser code.
 
@@ -133,7 +133,7 @@ Action targets are also emitted as `SRV` records in the DNS `additional` section
 
 - **Windows `nslookup.exe`:** The built-in Windows `nslookup` ignores `-port=2053` and queries port 53. Use `npm run dns -- <qname>` on Windows or `dig @127.0.0.1 -p 2053 <qname> TXT +short` on macOS/Linux.
 - **512-Byte UDP Cap & Uncompressed `TXT` Qnames:** Because `dns-packet` does not compress repeated `TXT` owner names, multi-record screens automatically split across `p1.<sid>.openui.local`, `p2.<sid>.openui.local`, etc.
-- **Live Gateway Quotas:** Using `OPENUI_MODEL=openai/gpt-5.4-free` against `https://api.thesys.dev/v1` requires active credits or BYOK provider configuration on your Thesys account; offline presets remain available at all times.
+- **Live Gateway Quotas:** Using `OPENUI_MODEL=google/gemini-3.6-flash-free` against `https://api.thesys.dev/v1` works with a free `THESYS_API_KEY` (or BYOK); offline presets remain available at all times with zero key.
 
 ---
 

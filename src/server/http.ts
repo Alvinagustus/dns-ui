@@ -127,6 +127,21 @@ export function startHttpServer(
         return;
       }
 
+      if (req.method === "GET" && url.pathname === "/api/session") {
+        const sid = url.searchParams.get("sid") ?? "";
+        if (!/^[a-z0-9-]{1,32}$/.test(sid)) {
+          sendJson(res, 400, { error: "Invalid session id" });
+          return;
+        }
+        const openuiLang = router.getSessionOpenUiLang(sid);
+        if (!openuiLang) {
+          sendJson(res, 404, { error: "Session not found" });
+          return;
+        }
+        sendJson(res, 200, { sessionId: sid, openuiLang });
+        return;
+      }
+
       if (url.pathname === "/dns-query") {
         try {
           let queryBuffer: Buffer;

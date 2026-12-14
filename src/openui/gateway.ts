@@ -38,7 +38,7 @@ export interface GatewayResolveInput {
   clientId?: string;
 }
 
-const DEFAULT_MODEL = "openai/gpt-5.4-free";
+const DEFAULT_MODEL = "google/gemini-3.6-flash-free";
 
 function buildGatewaySystemPrompt(): string {
   return generateSystemPrompt({
@@ -62,15 +62,24 @@ async function defaultCompletionFn(params: GatewayCompletionParams): Promise<str
     apiKey: params.apiKey,
     baseURL: "https://api.thesys.dev/v1",
   });
-  const response = await client.chat.completions.create({
-    model: params.model,
-    messages: [
-      { role: "system", content: params.systemPrompt },
-      { role: "user", content: params.userPrompt },
-    ],
-    temperature: 0.2,
-  });
-  return response.choices[0]?.message?.content ?? "";
+  try {
+    const response = await client.chat.completions.create({
+      model: params.model,
+      messages: [
+        { role: "system", content: params.systemPrompt },
+        { role: "user", content: params.userPrompt },
+      ],
+      temperature: 0.2,
+    });
+    return response.choices[0]?.message?.content ?? "";
+  } catch (err) {
+    const status =
+      typeof err === "object" && err !== null && "status" in err && typeof err.status === "number"
+        ? err.status
+        : 502;
+    const msg = err instanceof Error ? err.message : "Upstream OpenUI Gateway error";
+    throw new GatewayError(msg, status);
+  }
 }
 
 export class OpenUiGatewayAdapter {

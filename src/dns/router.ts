@@ -130,6 +130,13 @@ export class DnsUiRouter {
     };
   }
 
+  public getSessionOpenUiLang(sid: string): string | null {
+    if (sid === "idx") {
+      return INDEX_OPENUI_LANG;
+    }
+    return this.sessions.get(sid)?.openuiLang ?? null;
+  }
+
   private buildPagePacket(
     query: ReturnType<typeof decodeDnsQuery>,
     pageData: CompiledPage
