@@ -188,9 +188,9 @@ export function App() {
         const traces: PacketTrace[] = [first.trace];
         const screens: ParsedDnsScreen[] = [first.screen];
 
+        let nextDomain = first.screen.nextPage?.domain;
         if (autoAssemble && !isManualPage) {
-          let nextDomain = first.screen.nextPage?.domain;
-          while (nextDomain && screens.length < 8) {
+          while (nextDomain && screens.length < 20) {
             const nextRes = await sendSingleDohQuery(nextDomain, activeMode);
             traces.push(nextRes.trace);
             screens.push(nextRes.screen);
@@ -200,7 +200,7 @@ export function App() {
 
         const merged = mergeWireScreens(screens);
         const assembledScreen: ParsedDnsScreen =
-          autoAssemble && !isManualPage && screens.length > 1
+          autoAssemble && !isManualPage && !nextDomain && screens.length > 1
             ? { ...merged, nextPage: undefined }
             : merged;
 
