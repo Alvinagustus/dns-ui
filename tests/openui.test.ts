@@ -59,8 +59,8 @@ describe("OpenUI Lang schema & presets", () => {
     }
   });
 
-  it("parses all 10 OpenUI Lang components in one program", () => {
-    const rich = `root = Card("All Ten", "Coverage", [s, l, c, tbl, bar, kv, tags, tl, btn])
+  it("parses all 12 OpenUI Lang components in one program", () => {
+    const rich = `root = Card("All Twelve", "Coverage", [s, l, c, tbl, bar, kv, tags, tl, inp, chk, btn])
 s = Stat("Latency", "12ms", "-4ms")
 l = List(["One", "Two"])
 c = Callout("ok", "Healthy")
@@ -69,6 +69,8 @@ bar = Bar("Quota", 75, 100, "%")
 kv = KV(["Region: us-east", "Tier: Pro"])
 tags = Tags(["DNS", "OpenUI"])
 tl = Timeline(["09:00 - Boot", "09:05 - Ready"])
+inp = Input("name", "Guest Name", "Alvin", "Your name")
+chk = Checklist(["Passport", "Ticket"])
 btn = Button("Next", "next")`;
     const parsed = parseOpenUiProgram(rich);
     expect(parsed.ok).toBe(true);
@@ -82,6 +84,8 @@ btn = Button("Next", "next")`;
         "KV",
         "Tags",
         "Timeline",
+        "Input",
+        "Checklist",
         "Button",
       ]);
     }

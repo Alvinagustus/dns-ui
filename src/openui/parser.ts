@@ -10,7 +10,9 @@ import {
   type UiButton,
   type UiCallout,
   type UiCard,
+  type UiChecklist,
   type UiChild,
+  type UiInput,
   type UiKv,
   type UiList,
   type UiStat,
@@ -134,6 +136,35 @@ function toChildAst(node: unknown): UiChild | null {
       if (steps.length === 0) return null;
       const timeline: UiTimeline = { kind: "Timeline", steps };
       return timeline;
+    }
+    case "Input": {
+      const field = node.props.field;
+      const label = node.props.label;
+      const defaultValue = node.props.defaultValue;
+      const placeholder = node.props.placeholder;
+      if (
+        typeof field !== "string" ||
+        !/^[a-z0-9]+$/.test(field) ||
+        typeof label !== "string"
+      ) {
+        return null;
+      }
+      const input: UiInput = { kind: "Input", field, label };
+      if (typeof defaultValue === "string" && defaultValue.length > 0) {
+        input.defaultValue = defaultValue;
+      }
+      if (typeof placeholder === "string" && placeholder.length > 0) {
+        input.placeholder = placeholder;
+      }
+      return input;
+    }
+    case "Checklist": {
+      const rawItems = node.props.items;
+      if (!Array.isArray(rawItems)) return null;
+      const items = rawItems.filter((item): item is string => typeof item === "string");
+      if (items.length === 0) return null;
+      const checklist: UiChecklist = { kind: "Checklist", items };
+      return checklist;
     }
     default:
       return null;

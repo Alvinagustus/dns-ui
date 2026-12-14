@@ -27,6 +27,7 @@ export type GatewayResolver = (params: {
   topic: string;
   actionId?: string;
   currentOpenuiLang?: string;
+  inputs?: Record<string, string>;
   byokApiKey?: string;
   clientId?: string;
 }) => Promise<GatewayQueryResult | null>;
@@ -268,10 +269,17 @@ export class DnsUiRouter {
       };
     }
 
-    // act-<actionId>.<sid>.openui.local
-    if (labels.length === 2 && labels[0].startsWith("act-")) {
-      const actionId = labels[0].slice(4);
-      const sid = labels[1];
+    // [in-<field>-<value>...] . act-<actionId> . <sid> . openui.local
+    if (labels.length >= 2 && labels[labels.length - 2].startsWith("act-")) {
+      const actionId = labels[labels.length - 2].slice(4);
+      const sid = labels[labels.length - 1];
+      const inputs: Record<string, string> = {};
+      for (const label of labels.slice(0, -2).slice(0, 8)) {
+        const match = /^in-([a-z0-9]+)-(.+)$/.exec(label);
+        if (match) {
+          inputs[match[1]] = match[2].replaceAll("-", " ").trim();
+        }
+      }
 
       // Allow directory buttons like act-tokyo-trip.idx.openui.local
       if (sid === "idx" && isPresetTopic(actionId)) {
@@ -309,7 +317,7 @@ export class DnsUiRouter {
       let nextLang: string | null = null;
       let nextSource: "preset" | "gateway" = existing.source;
       if (options.mode !== "gateway" && isPresetTopic(existing.topic)) {
-        const nextPreset = resolvePresetAction(existing.topic as PresetTopic, actionId);
+        const nextPreset = resolvePresetAction(existing.topic as PresetTopic, actionId, inputs);
         if (nextPreset) {
           nextLang = nextPreset.openuiLang;
           nextSource = "preset";
@@ -320,6 +328,7 @@ export class DnsUiRouter {
           topic: existing.topic,
           actionId,
           currentOpenuiLang: existing.openuiLang,
+          inputs: Object.keys(inputs).length > 0 ? inputs : undefined,
           byokApiKey: options.byokApiKey,
           clientId: options.clientId,
         });

@@ -151,6 +151,21 @@ function compileChildRecords(
     case "Timeline": {
       return { txt: packDelimitedRecords("b|tl", child.steps) };
     }
+    case "Input": {
+      return {
+        txt: [
+          formatTxtRecord("c|in", [
+            child.field,
+            child.label,
+            child.defaultValue ?? "",
+            child.placeholder ?? "",
+          ]),
+        ],
+      };
+    }
+    case "Checklist": {
+      return { txt: packDelimitedRecords("d|chk", child.items) };
+    }
   }
 }
 

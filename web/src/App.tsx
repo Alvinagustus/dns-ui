@@ -53,6 +53,33 @@ function normalizeQueryInput(raw: string): string {
   return slug ? `ask.${slug}.openui.local` : "index.openui.local";
 }
 
+function buildActionDomain(
+  baseDomain: string,
+  formValues: Record<string, string>,
+  checkedItems: Record<string, boolean>
+): string {
+  const labels: string[] = [];
+  for (const [field, raw] of Object.entries(formValues)) {
+    const cleanField = field.toLowerCase().replace(/[^a-z0-9]/g, "");
+    const valSlug = raw
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "")
+      .slice(0, 48);
+    if (cleanField && valSlug) {
+      labels.push(`in-${cleanField}-${valSlug}`);
+    }
+  }
+  const checkedCount = Object.values(checkedItems).filter(Boolean).length;
+  if (checkedCount > 0) {
+    labels.push(`in-checked-${checkedCount}`);
+  }
+  if (labels.length === 0) return baseDomain;
+  const candidate = `${labels.join(".")}.${baseDomain}`;
+  return candidate.length <= 245 ? candidate : baseDomain;
+}
+
 export function App() {
   const [config, setConfig] = useState<ServerConfig>({
     dnsPort: 2053,
@@ -69,6 +96,8 @@ export function App() {
   const [selectedPacketIdx, setSelectedPacketIdx] = useState(0);
   const [autoAssemble, setAutoAssemble] = useState(true);
   const [openuiLang, setOpenuiLang] = useState<string | null>(null);
+  const [formValues, setFormValues] = useState<Record<string, string>>({});
+  const [checkedItems, setCheckedItems] = useState<Record<string, boolean>>({});
   const [copiedCmd, setCopiedCmd] = useState<string | null>(null);
 
   const sendSingleDohQuery = useCallback(
@@ -161,6 +190,14 @@ export function App() {
             : merged;
 
         setSelectedPacketIdx(0);
+        const initialInputs: Record<string, string> = {};
+        for (const node of assembledScreen.nodes) {
+          if (node.kind === "input") {
+            initialInputs[node.field] = node.defaultValue ?? "";
+          }
+        }
+        setFormValues(initialInputs);
+        setCheckedItems({});
         setExchange({
           qname,
           totalRttMs: traces.reduce((sum, p) => sum + p.rttMs, 0),
@@ -453,21 +490,71 @@ export function App() {
                   </ul>
                 ))}
 
+              {exchange.screen.nodes.some((n) => n.kind === "input") && (
+                <div className="ui-inputs">
+                  {exchange.screen.nodes
+                    .filter((n) => n.kind === "input")
+                    .map((inp, idx) => (
+                      <label key={idx} className="ui-input-field">
+                        <span className="ui-input-label">{inp.label}</span>
+                        <input
+                          type="text"
+                          className="ui-text-input"
+                          value={formValues[inp.field] ?? ""}
+                          placeholder={inp.placeholder ?? inp.field}
+                          onChange={(e) =>
+                            setFormValues((prev) => ({ ...prev, [inp.field]: e.target.value }))
+                          }
+                        />
+                      </label>
+                    ))}
+                </div>
+              )}
+
+              {exchange.screen.nodes
+                .filter((n) => n.kind === "checklist")
+                .map((chk, idx) => (
+                  <div key={idx} className="ui-checklist">
+                    {chk.items.map((item) => {
+                      const key = `${idx}:${item}`;
+                      const checked = Boolean(checkedItems[key]);
+                      return (
+                        <label key={key} className="ui-check-item">
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={(e) =>
+                              setCheckedItems((prev) => ({
+                                ...prev,
+                                [key]: e.target.checked,
+                              }))
+                            }
+                          />
+                          <span className={checked ? "ui-check-done" : ""}>{item}</span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                ))}
+
               <div className="ui-actions">
                 {exchange.screen.nodes
                   .filter((n) => n.kind === "button")
-                  .map((btn, idx) => (
-                    <button
-                      key={idx}
-                      type="button"
-                      className="dns-action-btn"
-                      disabled={loading}
-                      onClick={() => void resolveDomain(btn.domain)}
-                    >
-                      <span className="btn-title">{btn.label}</span>
-                      <code className="btn-domain">{btn.domain}</code>
-                    </button>
-                  ))}
+                  .map((btn, idx) => {
+                    const liveDomain = buildActionDomain(btn.domain, formValues, checkedItems);
+                    return (
+                      <button
+                        key={idx}
+                        type="button"
+                        className="dns-action-btn"
+                        disabled={loading}
+                        onClick={() => void resolveDomain(liveDomain)}
+                      >
+                        <span className="btn-title">{btn.label}</span>
+                        <code className="btn-domain">{liveDomain}</code>
+                      </button>
+                    );
+                  })}
 
                 {exchange.screen.nextPage && (
                   <button

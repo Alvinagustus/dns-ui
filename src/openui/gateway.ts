@@ -34,6 +34,7 @@ export interface GatewayResolveInput {
   topic: string;
   actionId?: string;
   currentOpenuiLang?: string;
+  inputs?: Record<string, string>;
   byokApiKey?: string;
   clientId?: string;
 }
@@ -46,10 +47,11 @@ function buildGatewaySystemPrompt(): string {
     library: dnsUiLibrary.toSpec(),
     promptOptions: {
       preamble:
-        "You are DNS-UI, an information-dense generative UI compiler. Output ONLY valid OpenUI Lang with root = Card(...) using ONLY Card, Stat, List, Callout, Button, Table, Bar, KV, Tags, and Timeline.",
+        "You are DNS-UI, an information-dense generative UI compiler. Output ONLY valid OpenUI Lang with root = Card(...) using ONLY Card, Stat, List, Callout, Button, Table, Bar, KV, Tags, Timeline, Input, and Checklist.",
       additionalRules: [
-        "Build rich, genuinely useful screens with 6 to 9 child components (e.g., Tags, 1-2 Stats, Bar, Table or Timeline, KV specs, Callout, and 2-3 Buttons).",
+        "Build rich, genuinely useful screens with 6 to 9 child components (e.g., Tags, 1-2 Stats, Bar, Table or Timeline, KV specs, Callout, Input/Checklist for interactive tasks, and 2-3 Buttons).",
         "Keep individual labels and cell values concise so each RFC 1035 TXT record stays compact; the compiler automatically paginates across 512-byte UDP packets.",
+        "For Input(field, label, defaultValue, placeholder), field MUST be short lowercase alphanumeric (e.g. \"name\", \"budget\", \"guests\") so values encode into DNS labels.",
         "Button actionId must be short lowercase alphanumeric/hyphen (e.g. \"details\", \"book\", \"home\") without the act- prefix.",
         "Do not output markdown prose or explanations outside OpenUI Lang statements.",
       ],
@@ -132,9 +134,14 @@ export class OpenUiGatewayAdapter {
 
     this.enforceRateLimit(input.clientId ?? "default");
 
+    const inputsNote =
+      input.inputs && Object.keys(input.inputs).length > 0
+        ? `\nUser form inputs (decoded from RFC 1035 DNS labels): ${JSON.stringify(input.inputs)}`
+        : "";
+
     const userPrompt = input.actionId
-      ? `Topic: ${input.topic}\nUser clicked DNS button actionId: "${input.actionId}".\nPrevious OpenUI Lang:\n${input.currentOpenuiLang ?? ""}\nGenerate the next compact Card screen.`
-      : `Generate a compact interactive OpenUI Lang Card screen for topic: "${input.topic}". Include 2 actionable Buttons.`;
+      ? `Topic: ${input.topic}\nUser clicked DNS button actionId: "${input.actionId}".${inputsNote}\nPrevious OpenUI Lang:\n${input.currentOpenuiLang ?? ""}\nGenerate the next compact Card screen.`
+      : `Generate a compact interactive OpenUI Lang Card screen for topic: "${input.topic}". Include 2 actionable Buttons (and Input/Checklist if helpful for planning or daily tasks).`;
 
     const rawOutput = await this.completionFn({
       apiKey,

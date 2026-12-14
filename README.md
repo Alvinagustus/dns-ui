@@ -12,7 +12,7 @@ Instead of rendering AI-generated interfaces inside another chat stream, **DNS-U
 
 1. **Query as Route:** `ask.tokyo-trip.openui.local`, `act-hotels.s101.openui.local`, `p2.s101.openui.local`, `index.openui.local`.
 2. **OpenUI Lang in the Loop:** Server resolves either deterministic offline presets (default, zero API key needed) or live **OpenUI Gateway** completions (`THESYS_API_KEY`), validated into an AST by `@openuidev/lang-core@1.3.0`.
-3. **RFC 1035 DNS Compiler:** Translates **10 OpenUI Lang components** (`Card`, `Stat`, `List`, `Callout`, `Button`, `Table`, `Bar`, `KV`, `Tags`, `Timeline`) into compact pipe-delimited `TXT` records (`<= 180` bytes/record) and `SRV` action targets, strictly measured to fit within the **512-byte UDP DNS payload cap** with automatic multi-page `p<n>.<sid>.openui.local` pagination and multi-packet assembly in the browser.
+3. **RFC 1035 DNS Compiler:** Translates **12 OpenUI Lang components** (`Card`, `Stat`, `List`, `Callout`, `Button`, `Table`, `Bar`, `KV`, `Tags`, `Timeline`, `Input`, `Checklist`) into compact pipe-delimited `TXT` records (`<= 180` bytes/record) and `SRV` action targets, strictly measured to fit within the **512-byte UDP DNS payload cap** with automatic multi-page `p<n>.<sid>.openui.local` pagination, DNS-encoded form inputs (`in-<field>-<value>.act-<id>.<sid>.openui.local`), and multi-packet assembly in the browser.
 4. **Two Live Surfaces (No Mockups):**
    - **Real UDP DNS Server (`node:dgram` on `:2053`):** Queryable from any terminal via `dig` or the included `npm run dns` RFC 1035 UDP client.
    - **Web DoH Console (`:3000`):** Sends real binary `application/dns-message` `POST /dns-query` requests, inspects the raw hex packet + decoded `TXT`/`SRV` records alongside the rendered UI, and triggers follow-up subdomain actions on click.
@@ -128,6 +128,8 @@ Each `TXT` record encodes a compact pipe-delimited UI primitive (`<= 180` bytes)
 | `8\|kv\|` | Key-value spec grid | `8\|kv\|Transit: Suica;Airport: NRT Express` |
 | `a\|tags\|` | Badge/tag list | `a\|tags\|Peak Sakura;JR Pass;Walkable` |
 | `b\|tl\|` | Chronological timeline steps | `b\|tl\|Day 1 - Shibuya;Day 2 - Tsukiji` |
+| `c\|in\|` | Interactive form input (encoded to `in-<field>-<val>`) | `c\|in\|name\|Guest Name\|Alvin\|Your name` |
+| `d\|chk\|` | Interactive checklist items | `d\|chk\|Valid passport;Suica card` |
 | `9\|next\|` | Pagination pointer (when > 1 page) | `9\|next\|Page 2\|p2.s101.openui.local` |
 
 Action targets are also emitted as `SRV` records in the DNS `additional` section (`priority=10`, `weight=10`, `port=2053`, `target=<subdomain>`).

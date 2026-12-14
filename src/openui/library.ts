@@ -54,6 +54,19 @@ export interface UiTimeline {
   steps: string[];
 }
 
+export interface UiInput {
+  kind: "Input";
+  field: string;
+  label: string;
+  defaultValue?: string;
+  placeholder?: string;
+}
+
+export interface UiChecklist {
+  kind: "Checklist";
+  items: string[];
+}
+
 export type UiChild =
   | UiStat
   | UiList
@@ -63,7 +76,9 @@ export type UiChild =
   | UiBar
   | UiKv
   | UiTags
-  | UiTimeline;
+  | UiTimeline
+  | UiInput
+  | UiChecklist;
 
 export interface UiCard {
   kind: "Card";
@@ -161,6 +176,27 @@ export const TimelineComponent = defineComponent({
   component: null,
 });
 
+export const InputComponent = defineComponent({
+  name: "Input",
+  description: "Interactive text input whose value is encoded into DNS action subdomain labels (in-<field>-<value>).",
+  props: z.object({
+    field: z.string().regex(/^[a-z0-9]+$/),
+    label: z.string(),
+    defaultValue: z.string().nullable().optional(),
+    placeholder: z.string().nullable().optional(),
+  }),
+  component: null,
+});
+
+export const ChecklistComponent = defineComponent({
+  name: "Checklist",
+  description: "Interactive checkbox list for daily tasks, packing, or verification steps.",
+  props: z.object({
+    items: z.array(z.string()).min(1),
+  }),
+  component: null,
+});
+
 export const CardComponent = defineComponent({
   name: "Card",
   description: "Root screen container with title, optional subtitle, and child components.",
@@ -178,6 +214,8 @@ export const CardComponent = defineComponent({
         KvComponent.ref,
         TagsComponent.ref,
         TimelineComponent.ref,
+        InputComponent.ref,
+        ChecklistComponent.ref,
       ])
     ),
   }),
@@ -198,6 +236,8 @@ export const dnsUiLibrary = createLibrary({
     KvComponent,
     TagsComponent,
     TimelineComponent,
+    InputComponent,
+    ChecklistComponent,
   ],
 });
 

@@ -115,8 +115,8 @@ describe("RFC 1035 DNS compiler & router", () => {
     expect(p2.meta.bytes).toBeLessThanOrEqual(MAX_UDP_BYTES);
   });
 
-  it("compiles all 10 OpenUI components into <=180B TXT records and <=512B UDP pages", () => {
-    const rich = `root = Card("All Ten", "Coverage", [s, l, c, tbl, bar, kv, tags, tl, btn])
+  it("compiles all 12 OpenUI components into <=180B TXT records and <=512B UDP pages", () => {
+    const rich = `root = Card("All Twelve", "Coverage", [s, l, c, tbl, bar, kv, tags, tl, inp, chk, btn])
 s = Stat("Latency", "12ms", "-4ms")
 l = List(["One", "Two"])
 c = Callout("ok", "Healthy")
@@ -125,6 +125,8 @@ bar = Bar("Quota", 75, 100, "%")
 kv = KV(["Region: us-east", "Tier: Pro"])
 tags = Tags(["DNS", "OpenUI"])
 tl = Timeline(["09:00 - Boot", "09:05 - Ready"])
+inp = Input("name", "Guest Name", "Alvin", "Your name")
+chk = Checklist(["Passport", "Ticket"])
 btn = Button("Next", "next")`;
     const parsed = parseOpenUiProgram(rich);
     expect(parsed.ok).toBe(true);
@@ -134,7 +136,7 @@ btn = Button("Next", "next")`;
       sessionId: "s999",
       source: "gateway",
       dnsPort: 2053,
-      queryDomain: "ask.all-ten.openui.local",
+      queryDomain: "ask.all-twelve.openui.local",
     });
 
     expect(pages.length).toBeGreaterThanOrEqual(2);
@@ -144,6 +146,8 @@ btn = Button("Next", "next")`;
     expect(allTxt.some((t) => t.startsWith("8|kv|"))).toBe(true);
     expect(allTxt.some((t) => t.startsWith("a|tags|"))).toBe(true);
     expect(allTxt.some((t) => t.startsWith("b|tl|"))).toBe(true);
+    expect(allTxt.some((t) => t.startsWith("c|in|name|"))).toBe(true);
+    expect(allTxt.some((t) => t.startsWith("d|chk|"))).toBe(true);
 
     for (const p of pages) {
       expect(p.byteLength).toBeLessThanOrEqual(MAX_UDP_BYTES);
@@ -151,5 +155,27 @@ btn = Button("Next", "next")`;
         expect(Buffer.byteLength(line, "utf8")).toBeLessThanOrEqual(MAX_TXT_BYTES);
       }
     }
+  });
+
+  it("decodes in-<field>-<value> DNS subdomain form labels on action routes", async () => {
+    const router = new DnsUiRouter({ dnsPort: 2053 });
+    const askRes = await router.handlePacketAsync(
+      encodeDnsQuery("ask.tokyo-trip.openui.local")
+    );
+    expect(askRes.meta.rcode).toBe(0);
+    const sid = askRes.meta.sessionId!;
+
+    const formAction = await router.handlePacketAsync(
+      encodeDnsQuery(`in-name-alvin.in-guests-3.in-checked-2.act-book.${sid}.openui.local`)
+    );
+    expect(formAction.meta.rcode).toBe(0);
+    expect(formAction.response.length).toBeLessThanOrEqual(MAX_UDP_BYTES);
+    const allTxts = [...extractTxtStrings(formAction.response)];
+    if ((formAction.meta.totalPages ?? 1) > 1) {
+      const p2 = await router.handlePacketAsync(encodeDnsQuery(`p2.${sid}.openui.local`));
+      expect(p2.meta.rcode).toBe(0);
+      allTxts.push(...extractTxtStrings(p2.response));
+    }
+    expect(allTxts.some((t) => t.includes("alvin") && t.includes("3 guests"))).toBe(true);
   });
 });

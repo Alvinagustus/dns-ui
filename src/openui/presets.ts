@@ -31,9 +31,12 @@ tl1 = Timeline(["Day 1 - Shibuya Sky sunset", "Day 2 - Tsukiji + Ginza", "Day 3 
 b1 = Button("Hotels", "hotels")
 b2 = Button("Food Picks", "food")`,
 
-    hotels: `root = Card("Tokyo Hotels", "3 walkable picks near JR Yamanote", [s1, tbl1, kv1, c1, b1, b2])
+    hotels: `root = Card("Tokyo Hotels", "3 walkable picks near JR Yamanote", [s1, tbl1, in1, in2, chk1, kv1, c1, b1, b2])
 s1 = Stat("Avg Night", "$168", "Shibuya")
 tbl1 = Table(["Hotel", "Area", "Rate", "Walk"], [["Sequence Miyashita", "Shibuya", "$175", "4m"], ["All Day Place", "Shibuya", "$160", "3m"], ["Granbell", "Shinjuku", "$148", "6m"]])
+in1 = Input("name", "Guest Name", "Alvin", "Your name")
+in2 = Input("guests", "Guests", "2", "1-6")
+chk1 = Checklist(["Valid passport", "Suica / ICOCA card", "Shibuya Sky sunset slot"])
 kv1 = KV(["Check-in: 15:00 JST", "Check-out: 11:00 JST", "Breakfast: Included"])
 c1 = Callout("ok", "All 3 hotels include luggage forwarding from Narita.")
 b1 = Button("Book Trip", "book")
@@ -124,13 +127,34 @@ export function getPresetInitialScreen(topic: PresetTopic): PresetScreenResult {
   };
 }
 
+function cleanInput(val: string | undefined, fallback: string): string {
+  const cleaned = (val ?? "").replace(/["\r\n]/g, "").trim();
+  return cleaned.length > 0 ? cleaned : fallback;
+}
+
 export function resolvePresetAction(
   topic: PresetTopic,
-  actionId: string
+  actionId: string,
+  inputs?: Record<string, string>
 ): PresetScreenResult | null {
   const normalized = actionId.replace(/^act-/, "").toLowerCase();
   const screens = PRESETS[topic];
   if (normalized in screens) {
+    if (topic === "tokyo-trip" && normalized === "book" && inputs && Object.keys(inputs).length > 0) {
+      const guest = cleanInput(inputs.name, "OpenUI Traveler");
+      const guests = cleanInput(inputs.guests, "2");
+      const checked = cleanInput(inputs.checked, "0");
+      return {
+        topic,
+        screen: normalized,
+        openuiLang: `root = Card("Tokyo Confirmed", "Locked in DNS", [c1, s1, kv1, b1, b2])
+c1 = Callout("ok", "Hold: ${guest} (${guests} guests) @ Miyashita")
+s1 = Stat("Ref Code", "DNS-TYO-42", "${checked} checked")
+kv1 = KV(["Guest: ${guest}", "Party Size: ${guests} guests", "Checklist: ${checked} items ready"])
+b1 = Button("View Hotels", "hotels")
+b2 = Button("Reset Trip", "home")`,
+      };
+    }
     return {
       topic,
       screen: normalized,
