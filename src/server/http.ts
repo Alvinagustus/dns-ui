@@ -92,7 +92,14 @@ function tryServeStatic(
     "Content-Type": contentType,
     "Cache-Control": ext === ".html" ? "no-store" : "public, max-age=3600",
   });
-  fs.createReadStream(filePath).pipe(res);
+  const stream = fs.createReadStream(filePath);
+  stream.on("error", () => {
+    if (!res.headersSent) {
+      res.writeHead(500, { "Content-Type": "text/plain; charset=utf-8" });
+    }
+    res.end("Static file read error");
+  });
+  stream.pipe(res);
   return true;
 }
 

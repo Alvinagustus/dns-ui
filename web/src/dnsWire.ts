@@ -336,6 +336,8 @@ export function mergeWireScreens(screens: ParsedDnsScreen[]): ParsedDnsScreen {
         prev.columns.join("|") === node.columns.join("|")
       ) {
         prev.rows.push(...node.rows);
+      } else if (node.kind === "list" && prev?.kind === "list") {
+        prev.items.push(...node.items);
       } else if (node.kind === "kv" && prev?.kind === "kv") {
         prev.entries.push(...node.entries);
       } else if (node.kind === "tags" && prev?.kind === "tags") {
@@ -344,12 +346,20 @@ export function mergeWireScreens(screens: ParsedDnsScreen[]): ParsedDnsScreen {
         prev.steps.push(...node.steps);
       } else if (node.kind === "checklist" && prev?.kind === "checklist") {
         prev.items.push(...node.items);
+      } else if (node.kind === "table") {
+        mergedNodes.push({ kind: "table", columns: [...node.columns], rows: node.rows.map((r) => [...r]) });
+      } else if (node.kind === "list") {
+        mergedNodes.push({ kind: "list", items: [...node.items] });
+      } else if (node.kind === "kv") {
+        mergedNodes.push({ kind: "kv", entries: [...node.entries] });
+      } else if (node.kind === "tags") {
+        mergedNodes.push({ kind: "tags", items: [...node.items] });
+      } else if (node.kind === "timeline") {
+        mergedNodes.push({ kind: "timeline", steps: [...node.steps] });
+      } else if (node.kind === "checklist") {
+        mergedNodes.push({ kind: "checklist", items: [...node.items] });
       } else {
-        mergedNodes.push(
-          node.kind === "table"
-            ? { kind: "table", columns: [...node.columns], rows: node.rows.map((r) => [...r]) }
-            : node
-        );
+        mergedNodes.push(node);
       }
     }
   }

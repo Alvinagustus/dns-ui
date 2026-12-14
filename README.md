@@ -34,7 +34,7 @@ Instead of rendering AI-generated interfaces inside another chat stream, **DNS-U
          v
   +-------------------------------------------------------------------------+
   |  OpenUI Lang Source: Offline Presets (default) OR OpenUI Gateway (BYOK) |
-  |  Validated via @openuidev/lang-core@1.3.0 (Card/Stat/List/Callout/Btn)  |
+  |  Validated via @openuidev/lang-core@1.3.0 (12 components: Card..Checklist) |
   +-------------------------------------------------------------------------+
          |
          v
@@ -132,7 +132,7 @@ Each `TXT` record encodes a compact pipe-delimited UI primitive (`<= 180` bytes)
 | `d\|chk\|` | Interactive checklist items | `d\|chk\|Valid passport;Suica card` |
 | `9\|next\|` | Pagination pointer (when > 1 page) | `9\|next\|Page 2\|p2.s101.openui.local` |
 
-Action targets are also emitted as `SRV` records in the DNS `additional` section (`priority=10`, `weight=10`, `port=2053`, `target=<subdomain>`).
+Action targets are also emitted as `SRV` records in the DNS `additional` section (`priority=10`, `weight=10`, `port=2053`, `name=<action-subdomain>`, `target=openui.local`).
 
 ---
 

@@ -45,7 +45,7 @@ describe("OpenUI Lang schema & presets", () => {
     }
   });
 
-  it("rejects malformed OpenUI Lang programs (Red-to-Green negative test)", () => {
+  it("rejects malformed OpenUI Lang programs", () => {
     const unknownRes = parseOpenUiProgram(`root = UnknownWidget("broken")`);
     expect(unknownRes.ok).toBe(false);
     if (!unknownRes.ok) {

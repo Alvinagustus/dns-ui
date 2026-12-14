@@ -28,8 +28,9 @@ export function startUdpServer(
     });
 
     socket.on("message", (msg, rinfo) => {
+      if (msg.length > 4096) return;
       void router
-        .handlePacketAsync(msg)
+        .handlePacketAsync(msg, { clientId: rinfo.address })
         .then(({ response }) => {
           socket.send(response, rinfo.port, rinfo.address);
         })

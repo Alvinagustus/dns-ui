@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import {
   decodeDnsResponse,
   encodeTxtQuery,
@@ -113,6 +113,7 @@ export function App() {
   const [openuiLang, setOpenuiLang] = useState<string | null>(null);
   const [formValues, setFormValues] = useState<Record<string, string>>({});
   const [checkedItems, setCheckedItems] = useState<Record<string, boolean>>({});
+  const sessionAbortRef = useRef<AbortController | null>(null);
   const [copiedCmd, setCopiedCmd] = useState<string | null>(null);
 
   const sendSingleDohQuery = useCallback(
@@ -221,13 +222,19 @@ export function App() {
           packets: traces,
         });
 
+        sessionAbortRef.current?.abort();
         if (first.screen.sessionId) {
-          void fetch(`/api/session?sid=${encodeURIComponent(first.screen.sessionId)}`)
+          const controller = new AbortController();
+          sessionAbortRef.current = controller;
+          void fetch(`/api/session?sid=${encodeURIComponent(first.screen.sessionId)}`, {
+            signal: controller.signal,
+          })
             .then((r) => (r.ok ? (r.json() as Promise<{ openuiLang?: string }>) : null))
             .then((data) => {
               setOpenuiLang(data?.openuiLang ?? null);
             })
-            .catch(() => {
+            .catch((err: unknown) => {
+              if (err instanceof Error && err.name === "AbortError") return;
               setOpenuiLang(null);
             });
         } else {
@@ -253,6 +260,9 @@ export function App() {
       });
 
     void resolveDomain("ask.tokyo-trip.openui.local", "preset");
+    return () => {
+      sessionAbortRef.current?.abort();
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -528,6 +538,7 @@ export function App() {
             <button
               key={pill.label}
               type="button"
+              disabled={loading}
               className={`pill ${activeQname === pill.qname ? "pill-active" : ""}`}
               onClick={() => void resolveDomain(pill.qname, "preset")}
             >

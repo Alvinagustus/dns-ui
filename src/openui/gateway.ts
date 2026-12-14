@@ -115,6 +115,13 @@ export class OpenUiGatewayAdapter {
   private enforceRateLimit(clientId: string): void {
     const now = Date.now();
     const cutoff = now - this.windowMs;
+    if (this.rateBuckets.size > 500) {
+      for (const [key, timestamps] of this.rateBuckets) {
+        if (timestamps.every((ts) => ts <= cutoff)) {
+          this.rateBuckets.delete(key);
+        }
+      }
+    }
     const recent = (this.rateBuckets.get(clientId) ?? []).filter((ts) => ts > cutoff);
     if (recent.length >= this.maxRequests) {
       throw new GatewayError(
