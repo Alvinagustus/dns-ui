@@ -1,10 +1,16 @@
+import fs from "node:fs";
 import http from "node:http";
+import path from "node:path";
 import type { DnsUiRouter } from "../dns/router.js";
+import { GatewayError } from "../openui/gateway.js";
+import { PRESET_TOPICS } from "../openui/presets.js";
 
 export interface HttpServerOptions {
   host?: string;
   port?: number;
   udpPort: number;
+  gatewayAvailable?: boolean;
+  staticDir?: string;
 }
 
 export interface RunningHttpServer {
@@ -49,12 +55,54 @@ function sendJson(
   res.end(body);
 }
 
+const MIME_TYPES: Record<string, string> = {
+  ".html": "text/html; charset=utf-8",
+  ".js": "application/javascript; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".json": "application/json; charset=utf-8",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+};
+
+function tryServeStatic(
+  staticDir: string,
+  pathname: string,
+  res: http.ServerResponse
+): boolean {
+  if (!fs.existsSync(staticDir)) return false;
+
+  const relPath = pathname === "/" ? "index.html" : pathname.replace(/^\/+/, "");
+  const resolvedRoot = path.resolve(staticDir);
+  const candidate = path.resolve(resolvedRoot, relPath);
+
+  if (!candidate.startsWith(resolvedRoot)) {
+    return false;
+  }
+
+  let filePath = candidate;
+  if (!fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
+    // SPA fallback to index.html for unknown non-API routes
+    filePath = path.join(resolvedRoot, "index.html");
+    if (!fs.existsSync(filePath)) return false;
+  }
+
+  const ext = path.extname(filePath).toLowerCase();
+  const contentType = MIME_TYPES[ext] ?? "application/octet-stream";
+  res.writeHead(200, {
+    "Content-Type": contentType,
+    "Cache-Control": ext === ".html" ? "no-store" : "public, max-age=3600",
+  });
+  fs.createReadStream(filePath).pipe(res);
+  return true;
+}
+
 export function startHttpServer(
   router: DnsUiRouter,
   options: HttpServerOptions
 ): Promise<RunningHttpServer> {
   const host = options.host ?? "127.0.0.1";
   const port = options.port ?? Number(process.env.PORT ?? 3000);
+  const staticDir = options.staticDir ?? path.resolve(process.cwd(), "dist/web");
 
   const server = http.createServer(async (req, res) => {
     const url = new URL(req.url ?? "/", `http://${host}:${port}`);
@@ -64,6 +112,16 @@ export function startHttpServer(
         ok: true,
         udpPort: options.udpPort,
         httpPort: port,
+      });
+      return;
+    }
+
+    if (req.method === "GET" && url.pathname === "/api/config") {
+      sendJson(res, 200, {
+        dnsPort: options.udpPort,
+        httpPort: port,
+        gatewayAvailable: Boolean(options.gatewayAvailable),
+        presets: PRESET_TOPICS,
       });
       return;
     }
@@ -96,7 +154,17 @@ export function startHttpServer(
           return;
         }
 
-        const { response, meta } = await router.handlePacketAsync(queryBuffer);
+        const rawMode = req.headers["x-openui-mode"];
+        const mode = rawMode === "gateway" ? "gateway" : "preset";
+        const rawKey = req.headers["x-openui-key"];
+        const byokApiKey = typeof rawKey === "string" ? rawKey : undefined;
+        const clientId = req.socket.remoteAddress ?? "local";
+
+        const { response, meta } = await router.handlePacketAsync(queryBuffer, {
+          mode,
+          byokApiKey,
+          clientId,
+        });
         const status = meta.rcode === 1 ? 400 : 200;
         res.writeHead(status, {
           "Content-Type": "application/dns-message",
@@ -107,10 +175,18 @@ export function startHttpServer(
         });
         res.end(response);
       } catch (err) {
+        if (err instanceof GatewayError) {
+          sendJson(res, err.statusCode, { error: err.message });
+          return;
+        }
         sendJson(res, 400, {
           error: err instanceof Error ? err.message : "Invalid DoH request",
         });
       }
+      return;
+    }
+
+    if (req.method === "GET" && tryServeStatic(staticDir, url.pathname, res)) {
       return;
     }
 

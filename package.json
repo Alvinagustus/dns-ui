@@ -5,9 +5,12 @@
   "type": "module",
   "scripts": {
     "dev": "tsx src/server/index.ts",
+    "start": "tsx src/server/index.ts",
+    "build": "vite build",
+    "demo": "npm run build && tsx src/server/index.ts",
     "typecheck": "tsc --noEmit",
-    "lint": "oxlint src tests scripts",
-    "test": "vitest run",
+    "lint": "oxlint src web/src tests scripts",
+    "test": "vitest run --root .",
     "smoke:dns": "tsx scripts/smoke-dns.ts",
     "dns": "tsx scripts/dns-cli.ts"
   },

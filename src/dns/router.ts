@@ -27,7 +27,15 @@ export type GatewayResolver = (params: {
   topic: string;
   actionId?: string;
   currentOpenuiLang?: string;
+  byokApiKey?: string;
+  clientId?: string;
 }) => Promise<GatewayQueryResult | null>;
+
+export interface HandlePacketOptions {
+  mode?: "preset" | "gateway";
+  byokApiKey?: string;
+  clientId?: string;
+}
 
 interface SessionState {
   id: string;
@@ -139,7 +147,10 @@ export class DnsUiRouter {
     return encodeDnsResponse(query, txtAnswers, pageData.srvRecords);
   }
 
-  public async handlePacketAsync(buf: Buffer): Promise<HandlePacketResult> {
+  public async handlePacketAsync(
+    buf: Buffer,
+    options: HandlePacketOptions = {}
+  ): Promise<HandlePacketResult> {
     let query: ReturnType<typeof decodeDnsQuery>;
     try {
       query = decodeDnsQuery(buf);
@@ -197,10 +208,24 @@ export class DnsUiRouter {
       let openuiLang: string | null = null;
       let source: "preset" | "gateway" = "preset";
 
-      if (isPresetTopic(topic)) {
+      if (options.mode === "gateway" && this.gatewayResolver) {
+        const gw = await this.gatewayResolver({
+          topic,
+          byokApiKey: options.byokApiKey,
+          clientId: options.clientId,
+        });
+        if (gw) {
+          openuiLang = gw.openuiLang;
+          source = gw.source;
+        }
+      } else if (isPresetTopic(topic)) {
         openuiLang = getPresetInitialScreen(topic).openuiLang;
       } else if (this.gatewayResolver) {
-        const gw = await this.gatewayResolver({ topic });
+        const gw = await this.gatewayResolver({
+          topic,
+          byokApiKey: options.byokApiKey,
+          clientId: options.clientId,
+        });
         if (gw) {
           openuiLang = gw.openuiLang;
           source = gw.source;
@@ -276,7 +301,7 @@ export class DnsUiRouter {
 
       let nextLang: string | null = null;
       let nextSource: "preset" | "gateway" = existing.source;
-      if (isPresetTopic(existing.topic)) {
+      if (options.mode !== "gateway" && isPresetTopic(existing.topic)) {
         const nextPreset = resolvePresetAction(existing.topic as PresetTopic, actionId);
         if (nextPreset) {
           nextLang = nextPreset.openuiLang;
@@ -288,6 +313,8 @@ export class DnsUiRouter {
           topic: existing.topic,
           actionId,
           currentOpenuiLang: existing.openuiLang,
+          byokApiKey: options.byokApiKey,
+          clientId: options.clientId,
         });
         if (gw) {
           nextLang = gw.openuiLang;
